@@ -25,6 +25,8 @@
         overflow-x: hidden;
         overscroll-behavior: none;
         -webkit-text-size-adjust: 100%;
+        /* iOS 더블탭 확대 지연 제거 — 버튼·탭 터치가 즉시 반응하도록 */
+        touch-action: manipulation;
       }
       /* These styles disable body scrolling if you are using <ScrollView> */
       /* 가로 넘침 잠금: 화면 밖으로 밀리는 요소가 페이지를 왼쪽·오른쪽으로 넘기지 못하게 한다 */
@@ -57,6 +59,13 @@
         overflow-y: auto !important;
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
+        /* 세로 스크롤만 브라우저가 처리하고 가로 제스처는 앱(탭 스와이프)이 받는다 */
+        touch-action: pan-y !important;
+      }
+      /* 홈·채팅 스크롤 영역도 세로 스크롤(pan-y)만 허용해 가로 스와이프와 충돌하지 않게 한다 */
+      [data-testid="home_tab"],
+      [data-testid="chat_message_list"] {
+        touch-action: pan-y !important;
       }
       /* 아래쪽 홈 인디케이터 영역만큼 채팅 입력창 여백 확보 */
       [data-testid="chat_composer_dock"] {
@@ -71,6 +80,6 @@
     <noscript> You need to enable JavaScript to run this app. </noscript>
     <!-- The root element for your Expo app. -->
     <div id="root"></div>
-  <script src="/ki-meetup/_expo/static/js/web/index-eb1acd1953725b0c4b633cfd0548ba0c.js" defer></script>
+  <script src="/ki-meetup/_expo/static/js/web/index-3889fbe515a08eaac46a855eb7fe9b00.js" defer></script>
 </body>
 </html>
