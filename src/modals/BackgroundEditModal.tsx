@@ -64,7 +64,7 @@ export function BackgroundEditModal({ visible, onClose }: { visible: boolean; on
             {bg.source === 'custom' ? `🖼 ${t('backgroundCustom')}` : `🎬 ${t('backgroundDefault')}`}
           </Text>
           <Badge
-            label={bg.source === 'custom' ? t('backgroundCustom') : 'B'}
+            label={bg.source === 'custom' ? t('backgroundCustom') : t('backgroundDefault')}
             bg={bg.source === 'custom' ? colors.purpleSoft : colors.mint}
             fg={bg.source === 'custom' ? colors.purple : colors.teal}
           />
