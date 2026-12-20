@@ -12,6 +12,8 @@
 - 앱은 켜지면 익명 로그인(`signInAnonymously`)으로 JWT 세션을 만들고, `?room=<code>`(기본 `kiwi-live`) 코드로 `join_shared_room` RPC에 들어간다. 방이 없으면 첫 입장자가 방을 만들고(기본 역할·닉네임 **호스트/`Host`**), 이후 입장자는 human 게스트(**참여자/`Guest`**)로 합류한다. 초대된 대화 AI는 **AI 게스트/`AI Guest`**로 표기한다.
 - 메시지는 `messages` 테이블에 INSERT되고, `postgres_changes`(messages · room_members · rooms) 구독으로 다른 기기·브라우저에 실시간 반영된다. 새로고침해도 DB에서 다시 읽어 대화가 유지된다.
 - 방장(호스트)은 **참여자 관리** 모달에서 자기 자신을 제외한 참여자(사람·AI 게스트·도구 AI) 옆의 **내보내기** 버튼(`ko 내보내기 · en Remove · ja 削除 · es Quitar`)으로 유령/중복 참여자를 내보낼 수 있다. `kick_room_member(p_room_id, p_member_id)` RPC가 방장만 실행하도록 검증한 뒤 `room_members`에서 삭제하고, `room_members` Realtime DELETE(`REPLICA IDENTITY FULL`)로 다른 탭·기기의 참여자 목록에서도 즉시 사라진다.
+- 상단 헤더에는 standalone PWA(홈 화면 추가)에서도 쓸 수 있는 작은 **`↻` 새로고침 버튼**이 있다(`window.location.reload()`로 라이브 방 재조회, 4개 언어 라벨). 좁은 폭(<380px)에서는 헤더 버튼을 컴팩트하게 줄여 브랜드·LIVE·↻ 버튼이 겹치지 않는다.
+- `Meetup` 입력창 툴바에는 비용 0원인 브라우저 내장 **Web Speech API**(`SpeechRecognition` / `webkitSpeechRecognition`)를 쓰는 **`🎤` 음성 입력 버튼**이 있다. 현재 앱 언어(`ko-KR` / `en-US` / `ja-JP` / `es-ES`)로 듣고 결과를 입력창 텍스트에 채우며, 녹음 중 `⏹`·상태 문구를 표시하고 다시 누르면 정지한다. 미지원 환경(네이티브·구형 브라우저)에서는 짧은 안내만 보여 준다.
 - 클라이언트에는 공개 URL과 공개 **anon(publishable) 키**만 있다 (`src/lib/supabaseConfig.ts`의 공개 기본값, 필요 시 `EXPO_PUBLIC_*` 빌드 env로 덮어쓰기). 서버 전용 키는 Edge Function에만 있다.
 - 네트워크가 없거나 연결에 실패하면 기존 로컬 데모 상태로 안전하게 동작한다. 강제 데모는 `?demo=1`, 다른 방은 `?room=my-room`.
 - 72시간 무료 체험 규칙은 실제 DB 트리거(`ROOM_READ_ONLY`)로도 강제된다. 공유 라이브 방도 개설 시각(`room_created_at`)부터 72시간 뒤 읽기 전용이 된다.
@@ -47,6 +49,7 @@ npm run export:web   # 정적 웹 번들 (expo export --platform web → dist/)
 | **답변 길이 선택 (절약형 / 일반형)** — 입력창 상단 토글 + 설정에서 선택, 로컬 데모 응답을 선택한 길이로 생성, `ai-proxy` 응답 길이 지시문·`max_output_tokens` 분기(절약형 256 / 일반형 1200) | `src/domain/replyLength.ts`, `src/components/Composer.tsx`, `src/modals/SettingsModal.tsx`, `src/state/RoomContext.tsx`, `supabase/functions/ai-proxy/index.ts` |
 | **Supabase 실시간 연동** (익명 로그인 · 공유 라이브 방 `?room=` · Realtime `postgres_changes` · 새로고침 유지 · 오프라인 데모 fallback) | `src/lib/supabaseConfig.ts`, `src/lib/liveRoom.ts`, `src/state/RoomContext.tsx` (`HYDRATE_LIVE`·`UPSERT_MESSAGE`·`SYNC_MEMBERS`·`SYNC_ROOM_ROW`) |
 | **호스트 참여자 내보내기** (방장 본인 제외 참여자·AI 옆 `내보내기` 버튼 → `kick_room_member` RPC · RLS · Realtime 즉시 반영) | `src/modals/MembersModal.tsx`, `src/lib/liveRoom.ts` (`kickMember`), `src/state/RoomContext.tsx` (`canRemoveMember`), `supabase/schema.sql` (`kick_room_member`, `room_members` DELETE 정책, `REPLICA IDENTITY FULL`) |
+| **헤더 ↻ 새로고침 · 🎤 음성 입력** (standalone PWA용 새로고침, Web Speech API 음성→텍스트 · 4개 언어) | `src/screens/MainScreen.tsx` (`reloadPage`, `RefreshButton`), `src/components/Composer.tsx` (`toggleMic`), `src/lib/speech.ts`, `src/i18n/locales.ts` |
 | **Supabase 설계/보안** (rooms·room_members·messages·artifacts·invites + RLS, anon key만 클라이언트, 서버 키는 Edge Function 전용) | `supabase/schema.sql`, `supabase/functions/ai-proxy/index.ts`, `supabase/functions/redeem-invite/index.ts`, `supabase/README.md`, `src/lib/supabaseConfig.ts` |
 
 ## 폴더 구조

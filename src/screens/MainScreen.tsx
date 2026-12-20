@@ -8,6 +8,7 @@ import {
   Switch,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type GestureResponderEvent,
   type ScrollViewInstance,
@@ -92,8 +93,11 @@ export function reloadPage(): void {
   }
 }
 
+/** 좁은 폭(<380px)에서는 헤더 버튼을 컴팩트하게 줄여 브랜드·LIVE·↻ 버튼과 겹치지 않게 한다 */
+export const COMPACT_HEADER_BREAKPOINT = 380;
+
 /** 상단 헤더의 작은 ↻ 새로고침 버튼 (standalone PWA에는 브라우저 새로고침이 없어 추가) */
-function RefreshButton() {
+function RefreshButton({ compact = false }: { compact?: boolean }) {
   const { t } = useI18n();
   return (
     <Pressable
@@ -102,9 +106,9 @@ function RefreshButton() {
       accessibilityRole="button"
       accessibilityLabel={t('refresh')}
       hitSlop={8}
-      style={styles.refreshBtn}
+      style={[styles.refreshBtn, compact && styles.refreshBtnCompact]}
     >
-      <Text style={styles.refreshBtnText}>↻</Text>
+      <Text style={[styles.refreshBtnText, compact && styles.refreshBtnTextCompact]}>↻</Text>
     </Pressable>
   );
 }
@@ -115,17 +119,19 @@ function RefreshButton() {
  */
 function LiveConnectingScreen() {
   const { t } = useI18n();
+  const { width: viewportWidth } = useWindowDimensions();
+  const compactHeader = viewportWidth > 0 && viewportWidth < COMPACT_HEADER_BREAKPOINT;
   return (
     <View style={styles.root} testID="live_connecting">
       <View style={styles.appBar}>
-        <View style={styles.appBarInner}>
+        <View style={[styles.appBarInner, compactHeader && styles.appBarInnerCompact]}>
           <View style={styles.brandWrap}>
             <Text style={styles.brand}>Ki-Meetup</Text>
-            <View style={styles.livePill}>
+            <View style={[styles.livePill, compactHeader && styles.livePillCompact]}>
               <View style={styles.liveDot} />
               <Text style={styles.liveText}>{t('live')}</Text>
             </View>
-            <RefreshButton />
+            <RefreshButton compact={compactHeader} />
           </View>
         </View>
       </View>
@@ -151,6 +157,8 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
 
 function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) {
   const { t, locale } = useI18n();
+  const { width: viewportWidth } = useWindowDimensions();
+  const compactHeader = viewportWidth > 0 && viewportWidth < COMPACT_HEADER_BREAKPOINT;
   const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle } = useRoom();
   const now = useNow(30000);
   const composerRef = useRef<ComposerHandle>(null);
@@ -368,26 +376,30 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   return (
     <View style={styles.root}>
       <View style={styles.appBar}>
-        <View style={styles.appBarInner}>
+        <View style={[styles.appBarInner, compactHeader && styles.appBarInnerCompact]}>
           <View style={styles.brandWrap}>
             <Text style={styles.brand}>Ki-Meetup</Text>
-            <View style={styles.livePill}>
+            <View style={[styles.livePill, compactHeader && styles.livePillCompact]}>
               <View style={styles.liveDot} />
               <Text style={styles.liveText}>{t('live')}</Text>
             </View>
-            <RefreshButton />
+            <RefreshButton compact={compactHeader} />
           </View>
-          <View style={styles.appBarActions}>
+          <View style={[styles.appBarActions, compactHeader && styles.appBarActionsCompact]}>
             <Pressable
               testID="appbar_translate"
               onPress={toggleTranslate}
               accessibilityRole="switch"
               accessibilityState={{ checked: room.translateEnabled }}
               accessibilityLabel={t('translateToggle')}
-              style={[styles.pillBtn, room.translateEnabled && styles.pillBtnActive]}
+              style={[
+                styles.pillBtn,
+                compactHeader && styles.pillBtnCompact,
+                room.translateEnabled && styles.pillBtnActive,
+              ]}
             >
               <Text style={[styles.pillBtnText, room.translateEnabled && { color: colors.white }]}>
-                🌐 {room.translateEnabled ? 'ON' : 'OFF'}
+                {compactHeader ? '🌐' : `🌐 ${room.translateEnabled ? 'ON' : 'OFF'}`}
               </Text>
             </Pressable>
             <Pressable
@@ -395,9 +407,9 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
               onPress={() => setSettingsVisible(true)}
               accessibilityRole="button"
               accessibilityLabel={t('settings')}
-              style={styles.pillBtn}
+              style={[styles.pillBtn, compactHeader && styles.pillBtnCompact]}
             >
-              <Text style={styles.pillBtnText}>{LOCALE_NAMES[locale]}</Text>
+              <Text style={styles.pillBtnText}>{compactHeader ? locale.toUpperCase() : LOCALE_NAMES[locale]}</Text>
             </Pressable>
             <Pressable
               testID="appbar_profile"
@@ -824,6 +836,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  appBarInnerCompact: {
+    gap: 6,
+  },
   brandWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -845,6 +860,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: radii.pill,
   },
+  livePillCompact: {
+    paddingHorizontal: 4,
+  },
   liveDot: {
     width: 6,
     height: 6,
@@ -862,6 +880,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
+  appBarActionsCompact: {
+    gap: 4,
+  },
   pillBtn: {
     borderWidth: 1,
     borderColor: colors.borderStrong,
@@ -869,6 +890,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     paddingHorizontal: 8,
     paddingVertical: 5,
+  },
+  pillBtnCompact: {
+    paddingHorizontal: 6,
   },
   pillBtnActive: {
     backgroundColor: colors.teal,
@@ -892,11 +916,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  refreshBtnCompact: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+  },
   refreshBtnText: {
     fontSize: 15,
     lineHeight: 17,
     fontWeight: '900',
     color: colors.teal,
+  },
+  refreshBtnTextCompact: {
+    fontSize: 14,
+    lineHeight: 15,
   },
   tabBar: {
     backgroundColor: colors.card,
