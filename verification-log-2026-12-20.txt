@@ -130,3 +130,13 @@ remote Supabase gjpkdhskhryvtmkncchc: avatar_ring column + room_members_avatar_r
 main 6ebbd92 pushed; gh-pages d409d66 pushed; GitHub Pages built d409d66 (2026-12-20T09:32:40Z); index.html -> index-751e76a514f66b0551f6c220520a695c.js
 live check 1 (?demo=1): header DEMO badge + stage 'Ki-Meetup · DEMO'; + badge only on my host card; host click AI pickle -> '피클 꾸미기' modal (no emotion section)
 live check 2 (?room=verify-avatar-1797757000, temp room deleted after): header LIVE; Realtime join of 검증AI(AI)+검증손님(human); host edited AI -> name '검증AI 꾸밈' + ring coral (DB verified); host self ring gold (DB verified); reload keeps both; kiwi-live untouched (권력자/김키클/AI 게스트 rows intact)
+
+=== 상단 새 채팅 배너 · 마이크 제거 · ↻ 새로고침 스피너/피드백 · 낙관적 UI · 320px 헤더 간격 (2026-12-20 18:52–19:07 KST) ===
+node: /workspace/scratch/kimeet/node/bin/node v26.15.1 (PATH 추가)
+npx tsc --noEmit -> exit 0
+npx vitest run -> exit 0 (26 files, 257 tests passed; new incomingNotice 8, NewChatBanner 10, optimisticSend 6; liveRoomRpc +2; App.integration +3; speech.test & mic tests removed)
+CI=1 npx expo export --platform web --max-workers 1 -> exit 0
+  bundle: dist/_expo/static/js/web/index-6ff25cf7ec551a61c4d0948f5a0caf27.js (698KB) + index-8c65f684bba02f7950f7c7dd9ee216bc.js (282KB)
+  bundle has new_chat_banner/tab_chat_unread_badge/refresh_done_toast/pull_refresh_spinner/composer_send_error/ADD_OPTIMISTIC_MESSAGE: true | composer_mic_button/SpeechRecognition/toggleMic: 0 | sbp_ 0 | service_role 0
+main 9fbcb2b -> 9e1f769 -> 8a8e805 -> f71a2fe pushed; gh-pages e38cd97 -> 8efc60a -> efc00f0 -> 2c7f915 pushed; GitHub Pages built 2c7f915 (2026-12-20T10:06:22Z, index-6ff25cf7...js)
+live check temp room verify-final-1797761100 (deleted; verify_rooms_left 0; kiwi-live roster 권력자/김키래/김키클 unchanged): banner 💬 검증손님 + badge 1 -> auto dismiss -> banner tap navigates Meetup (no banner/badge, 2 messages); toolbar 5 buttons no mic; refresh spinner -> ✓ 새로고침 완료 toast 1009ms, navEntries 1; optimistic send first appear 16ms, max duplicates 1, bubbles 3, DB row 1; fresh load no banner/badge (HYDRATE_LIVE); 320px iframe refresh 32x32 gap 6px to actions, scrollWidth 320
