@@ -6,6 +6,7 @@ import { getEmotion } from '../domain/emotions';
 import { MENTION_ALL_TOKENS } from '../domain/mentions';
 import { getMessageTranslation } from '../domain/translation';
 import type { Artifact, Locale, Member, Message } from '../domain/types';
+import { useNow } from '../hooks/useNow';
 import { useI18n } from '../i18n';
 import { useRoom } from '../state/RoomContext';
 import { colors, radii, roleColor } from '../theme';
@@ -62,7 +63,7 @@ export function MessageBubble({
   onRequestChanges?: (memberName: string) => void;
   nowMs?: number;
 }) {
-  const { t, locale, formatAgo } = useI18n();
+  const { t, locale } = useI18n();
   const { members, me, room } = useRoom();
   const isMine = message.memberId === me.id;
   const emotion = getEmotion(message.emotion);
@@ -104,7 +105,7 @@ export function MessageBubble({
               {emotion.emoji}
             </Text>
           ) : null}
-          <Text style={styles.time}>{formatAgo(message.createdAt, nowMs)}</Text>
+          <MessageTime createdAt={message.createdAt} nowMs={nowMs} />
         </View>
 
         <View style={[styles.bubble, isMine && styles.bubbleMine]}>
@@ -182,6 +183,17 @@ export function MessageBubble({
       </View>
     </View>
   );
+}
+
+/**
+ * 말풍선 시각("3분 전") — 이 텍스트만 30초마다 스스로 갱신한다.
+ * (예전에는 MainScreen 이 useNow(30000) 으로 화면 전체를 30초마다 리렌더했다.)
+ * nowMs 가 주어지면(테스트·고정 시각) 자체 타이머 없이 그 값을 쓴다.
+ */
+function MessageTime({ createdAt, nowMs }: { createdAt: string; nowMs?: number }) {
+  const { formatAgo } = useI18n();
+  const tick = useNow(nowMs === undefined ? 30_000 : 0);
+  return <Text style={styles.time}>{formatAgo(createdAt, nowMs ?? tick)}</Text>;
 }
 
 function ArtifactCard({

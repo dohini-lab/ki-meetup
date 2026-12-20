@@ -9,9 +9,11 @@ const mock = vi.hoisted(() => {
   const state = {
     rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
     memberRows: [] as Record<string, unknown>[],
+    messageRows: [] as Record<string, unknown>[],
+    failSnapshot: false,
   };
 
-  function makeQuery(resolver: () => { data: unknown; error: null }) {
+  function makeQuery(resolver: () => { data: unknown; error: { message?: string } | null }) {
     const q: Record<string, unknown> = {};
     q.select = () => q;
     q.eq = () => q;
@@ -59,9 +61,12 @@ const mock = vi.hoisted(() => {
       return Promise.resolve({ data: null, error: { message: 'unexpected rpc' } });
     },
     from: (table: string) => {
+      if (state.failSnapshot) {
+        return makeQuery(() => ({ data: null, error: { message: 'snapshot failed' } }));
+      }
       if (table === 'rooms') return makeQuery(() => ({ data: roomRow, error: null }));
       if (table === 'room_members') return makeQuery(() => ({ data: state.memberRows.map((r) => ({ ...r })), error: null }));
-      if (table === 'messages') return makeQuery(() => ({ data: [], error: null }));
+      if (table === 'messages') return makeQuery(() => ({ data: state.messageRows.map((r) => ({ ...r })), error: null }));
       return makeQuery(() => ({ data: null, error: null }));
     },
     realtime: { setAuth: () => Promise.resolve() },
@@ -84,7 +89,7 @@ vi.mock('@supabase/supabase-js', () => ({
   createClient: vi.fn(() => mock.client),
 }));
 
-import { connectLiveRoom, type LiveMemberRow, type LiveRoomConnection } from '../liveRoom';
+import { connectLiveRoom, type LiveMemberRow, type LiveRoomConnection, type LiveSnapshot } from '../liveRoom';
 import { canEditMember } from '../../state/RoomContext';
 import { mapLiveMember } from '../liveRoom';
 
@@ -94,9 +99,14 @@ afterEach(() => {
   conn?.disconnect();
   conn = null;
   mock.state.rpcCalls.length = 0;
+  mock.state.messageRows = [];
+  mock.state.failSnapshot = false;
 });
 
-async function connectWith(onMembers: (rows: LiveMemberRow[]) => void) {
+async function connectWith(
+  onMembers: (rows: LiveMemberRow[]) => void,
+  onSnapshot?: (snapshot: LiveSnapshot) => void,
+) {
   mock.state.memberRows = [
     {
       id: 'a1000000-0000-4000-8000-000000000001',
@@ -130,7 +140,7 @@ async function connectWith(onMembers: (rows: LiveMemberRow[]) => void) {
     code: 'test-room',
     nickname: '',
     callbacks: {
-      onSnapshot: () => undefined,
+      onSnapshot: onSnapshot ?? (() => undefined),
       onMessage: () => undefined,
       onMembers,
       onRoom: () => undefined,
@@ -235,5 +245,86 @@ describe('편집 권한 판정은 라이브 멤버 매핑과도 일치한다', (
     expect(canEditMember(members, hostId, rows[1]!.id)).toBe(false);
     expect(canEditMember(members, hostId, rows[2]!.id)).toBe(true);
     expect(canEditMember(members, rows[1]!.id, rows[2]!.id)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 가벼운 인앱 새로고침 — refreshSnapshot (페이지 reload 없이 스냅샷만 재조회)
+// ---------------------------------------------------------------------------
+
+describe('가벼운 인앱 새로고침 (refreshSnapshot)', () => {
+  it('rooms · room_members · messages 최신 스냅샷을 다시 읽어 onSnapshot으로 반영하고 true를 반환한다', async () => {
+    const onSnapshot = vi.fn();
+    const c = await connectWith(vi.fn(), onSnapshot);
+    expect(c).not.toBeNull();
+    expect(onSnapshot).toHaveBeenCalledTimes(1); // 초기 연결 스냅샷
+
+    // 다른 기기에서 생긴 변경: 새 메시지 · AI 이름 변경 · 새 참여자 합류
+    mock.state.messageRows = [
+      {
+        id: 'm-new-1',
+        room_id: 'room-uuid-1',
+        member_id: 'a1000000-0000-4000-8000-000000000002',
+        sender_kind: 'dialogue_ai',
+        body: '다른 기기에서 보낸 새 메시지',
+        original_lang: 'ko',
+        created_at: '2026-12-20T08:00:00.000Z',
+      },
+      {
+        id: 'm-new-2',
+        room_id: 'room-uuid-1',
+        member_id: 'a1000000-0000-4000-8000-000000000001',
+        sender_kind: 'human',
+        body: '두 번째 새 메시지',
+        original_lang: 'ko',
+        created_at: '2026-12-20T08:01:00.000Z',
+      },
+    ];
+    mock.state.memberRows[1]!.display_name = '이름 바뀐 AI';
+    mock.state.memberRows.push({
+      id: 'a1000000-0000-4000-8000-000000000003',
+      room_id: 'room-uuid-1',
+      user_id: 'uid-2',
+      role: 'human',
+      display_name: '새 참여자',
+      is_owner: false,
+      joined_at: '2026-12-20T08:02:00.000Z',
+    });
+
+    const t0 = Date.now();
+    const ok = await c!.refreshSnapshot();
+    const elapsed = Date.now() - t0;
+    expect(ok).toBe(true);
+    expect(elapsed).toBeLessThan(1000); // 로컬 목이지만 reload 없이 즉시 완료
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+
+    const fresh = onSnapshot.mock.calls[1]![0] as LiveSnapshot;
+    expect(fresh.meMemberId).toBe('a1000000-0000-4000-8000-000000000001');
+    expect(fresh.meUserId).toBe('uid-1');
+    expect(fresh.room.id).toBe('room-uuid-1');
+    expect(fresh.messages.map((m) => m.body)).toEqual([
+      '다른 기기에서 보낸 새 메시지',
+      '두 번째 새 메시지',
+    ]);
+    expect(fresh.members).toHaveLength(3);
+    expect(fresh.members.find((m) => m.id === 'a1000000-0000-4000-8000-000000000002')?.display_name).toBe(
+      '이름 바뀐 AI',
+    );
+    expect(fresh.members.some((m) => m.display_name === '새 참여자')).toBe(true);
+  });
+
+  it('스냅샷 재조회가 실패하면 false를 반환하고 onSnapshot을 호출하지 않는다', async () => {
+    const onSnapshot = vi.fn();
+    const c = await connectWith(vi.fn(), onSnapshot);
+    expect(onSnapshot).toHaveBeenCalledTimes(1);
+
+    mock.state.failSnapshot = true;
+    expect(await c!.refreshSnapshot()).toBe(false);
+    expect(onSnapshot).toHaveBeenCalledTimes(1);
+
+    // 실패는 일시적 — 다음 조회가 성공하면 다시 반영된다
+    mock.state.failSnapshot = false;
+    expect(await c!.refreshSnapshot()).toBe(true);
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
   });
 });

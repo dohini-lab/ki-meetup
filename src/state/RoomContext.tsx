@@ -477,6 +477,11 @@ export interface RoomContextValue {
   setTranslate: (enabled: boolean) => void;
   setReplyLength: (length: ReplyLength) => void;
   toggleReplyLength: () => void;
+  /**
+   * 라이브 방 가벼운 새로고침 — 페이지 전체를 다시 불러오지 않고 rooms·room_members·messages
+   * 최신 스냅샷만 Supabase에서 바로 다시 읽어 반영한다(HYDRATE_LIVE). 연결이 없으면 false.
+   */
+  refreshLive: () => Promise<boolean>;
 }
 
 const RoomContext = createContext<RoomContextValue | null>(null);
@@ -498,10 +503,14 @@ export function RoomProvider({
         ? initLiveLoadingState(Date.now(), locale)
         : initRoomState(Date.now(), DEFAULT_ROOM_AGE_MS, locale)),
   );
-  const now = useNow(1000);
+  // trial 은 1분 간격(또는 room_created_at 변경 시)으로만 다시 계산한다.
+  // 예전에는 useNow(1000) 이 매초 컨텍스트 값을 바꿔 화면 전체(모든 탭·아바타·말풍선)가
+  // 1초마다 리렌더됐다. 지금은 초 단위 카운트다운 UI 자체가 없고(제거), 1분 간격으로
+  // 24시간·1시간 임박 경고와 만료(읽기 전용) 상태만 갱신한다.
+  const minuteNow = useNow(60_000);
   const trial = useMemo(
-    () => getTrialStatus(state.room.room_created_at, now),
-    [state.room.room_created_at, now],
+    () => getTrialStatus(state.room.room_created_at, minuteNow),
+    [state.room.room_created_at, minuteNow],
   );
 
   // 라이브(실시간 DB) 연결 — initialState(테스트·프리셋)가 있거나 테스트 런타임이면 로컬 데모 유지
@@ -761,6 +770,16 @@ export function RoomProvider({
   );
   const toggleReplyLength = useCallback(() => dispatch({ type: 'TOGGLE_REPLY_LENGTH' }), []);
 
+  const refreshLive = useCallback(async (): Promise<boolean> => {
+    const conn = liveRef.current;
+    if (!conn) return false;
+    try {
+      return await conn.refreshSnapshot();
+    } catch {
+      return false;
+    }
+  }, []);
+
   const me = useMemo(
     () => state.members.find((m) => m.id === meId) ?? state.members[0] ?? EMPTY_ME,
     [state.members, meId],
@@ -791,6 +810,7 @@ export function RoomProvider({
       setTranslate,
       setReplyLength,
       toggleReplyLength,
+      refreshLive,
     }),
     [
       state,
@@ -810,6 +830,7 @@ export function RoomProvider({
       setTranslate,
       setReplyLength,
       toggleReplyLength,
+      refreshLive,
     ],
   );
 

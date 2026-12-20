@@ -24,7 +24,6 @@ import { Avatar } from '../components/Avatar';
 import { AppButton, Badge } from '../components/ui';
 import { getFontOption } from '../domain/fonts';
 import type { Artifact } from '../domain/types';
-import { useNow } from '../hooks/useNow';
 import { useI18n, LOCALE_NAMES } from '../i18n';
 import { BackgroundEditModal } from '../modals/BackgroundEditModal';
 import { FileModal } from '../modals/FileModal';
@@ -118,18 +117,46 @@ export function reloadPage(): void {
   }
 }
 
+/**
+ * 새로고침 처리 — 라이브 모드에서는 무거운 페이지 reload 대신 방 스냅샷만 가볍게 다시 읽는다(refreshLive).
+ * 비라이브 모드거나 라이브 재조회가 실패했을 때만 reloadPage() 로 fallback 한다.
+ * @returns 라이브 스냅샷 재조회로 새로고침에 성공했으면 true
+ */
+export async function refreshRoomLight(
+  isLiveMode: boolean,
+  refreshLive: () => Promise<boolean>,
+): Promise<boolean> {
+  if (isLiveMode) {
+    try {
+      if (await refreshLive()) return true;
+    } catch {
+      // 실패 시 아래 reloadPage fallback 으로 넘어간다
+    }
+  }
+  reloadPage();
+  return false;
+}
+
 /** 좁은 폭(<380px)에서는 헤더 버튼을 컴팩트하게 줄여 브랜드·LIVE·↻ 버튼과 겹치지 않게 한다 */
 export const COMPACT_HEADER_BREAKPOINT = 380;
 
 /** 상단 헤더의 작은 ↻ 새로고침 버튼 (standalone PWA에는 브라우저 새로고침이 없어 추가) */
 function RefreshButton({ compact = false }: { compact?: boolean }) {
   const { t } = useI18n();
+  const { isLiveMode, refreshLive } = useRoom();
+  const [refreshing, setRefreshing] = useState(false);
+  const handlePress = useCallback(() => {
+    if (refreshing) return;
+    setRefreshing(true);
+    void refreshRoomLight(isLiveMode, refreshLive).finally(() => setRefreshing(false));
+  }, [isLiveMode, refreshLive, refreshing]);
   return (
     <Pressable
       testID="appbar_refresh"
-      onPress={reloadPage}
+      onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel={t('refresh')}
+      accessibilityState={{ busy: refreshing }}
       hitSlop={8}
       style={[styles.refreshBtn, compact && styles.refreshBtnCompact]}
     >
@@ -184,8 +211,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   const { t, locale } = useI18n();
   const { width: viewportWidth } = useWindowDimensions();
   const compactHeader = viewportWidth > 0 && viewportWidth < COMPACT_HEADER_BREAKPOINT;
-  const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle, isLiveMode } = useRoom();
-  const now = useNow(30000);
+  const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle, isLiveMode, refreshLive } = useRoom();
   const composerRef = useRef<ComposerHandle>(null);
   const chatScrollRef = useRef<ScrollViewInstance>(null);
   const [tab, setTab] = useState<MainTab>(initialTab);
@@ -201,15 +227,37 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   tabRef.current = tab;
   const pullTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  /** 홈 맨 위에서 아래로 당기면 `↻ 새로고침…` 인디케이터를 잠시 띄우고 페이지를 새로고침한다 */
+  /**
+   * 홈 맨 위에서 아래로 당기면 `↻ 새로고침…` 인디케이터를 띄우고 새로고침한다.
+   * 라이브 모드에서는 페이지 전체 reload 대신 방 스냅샷만 즉시 다시 읽고(refreshLive, 0.2초 내외),
+   * 비라이브 모드이거나 재조회가 실패했을 때만 PULL_REFRESH_DELAY_MS 뒤 페이지를 새로고침한다.
+   */
   const triggerPullRefresh = useCallback(() => {
     pullTimersRef.current.forEach((id) => clearTimeout(id));
     setPullRefreshing(true);
-    pullTimersRef.current = [
-      setTimeout(reloadPage, PULL_REFRESH_DELAY_MS),
-      setTimeout(() => setPullRefreshing(false), PULL_REFRESH_DELAY_MS + 1200),
-    ];
-  }, []);
+    const fallbackReload = () => {
+      pullTimersRef.current = [
+        setTimeout(reloadPage, PULL_REFRESH_DELAY_MS),
+        setTimeout(() => setPullRefreshing(false), PULL_REFRESH_DELAY_MS + 1200),
+      ];
+    };
+    if (!isLiveMode) {
+      fallbackReload();
+      return;
+    }
+    void refreshLive()
+      .then((ok) => {
+        if (ok) {
+          pullTimersRef.current = [setTimeout(() => setPullRefreshing(false), PULL_REFRESH_DELAY_MS)];
+        } else {
+          fallbackReload();
+        }
+      })
+      .catch(() => {
+        reloadPage();
+        setPullRefreshing(false);
+      });
+  }, [isLiveMode, refreshLive]);
 
   useEffect(() => {
     return () => {
@@ -589,8 +637,8 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
               </Pressable>
             </View>
 
-            {/* 요금 · 72시간 카운팅 */}
-            <PricingBanner onOpenPlans={() => setPricingVisible(true)} />
+            {/* 무료 체험 임박·만료 경고 배너 (카운트다운 카드는 제거, 요금 안내는 제목 아래 링크로) */}
+            <PricingBanner />
 
             {/* 방 헤더 + 초대 + 번역 토글 */}
             <View style={styles.roomHeader}>
@@ -646,9 +694,20 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
                     </Pressable>
                   </View>
                 )}
-                <Text style={styles.roomSub} numberOfLines={1}>
-                  {t('freeTrial')} · {t('dialogueAiUsage', { n: members.filter((m) => m.kind === 'dialogue_ai').length })}
-                </Text>
+                <View style={styles.roomSubRow}>
+                  <Text style={styles.roomSub} numberOfLines={1}>
+                    {t('freeTrial')} · {t('dialogueAiUsage', { n: members.filter((m) => m.kind === 'dialogue_ai').length })}
+                  </Text>
+                  <Pressable
+                    testID="open_pricing_link"
+                    onPress={() => setPricingVisible(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('viewPlans')}
+                    hitSlop={8}
+                  >
+                    <Text style={styles.roomSubLink} numberOfLines={1}>{t('viewPlans')} ›</Text>
+                  </Pressable>
+                </View>
               </View>
               <Pressable
                 testID="open_invite"
@@ -803,7 +862,6 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
                     onRunArtifact={openSandbox}
                     onOpenArtifact={openFile}
                     onRequestChanges={requestChanges}
-                    nowMs={now}
                   />
                 ))}
               </View>
@@ -1163,10 +1221,22 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: colors.text,
   },
+  roomSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   roomSub: {
     fontSize: 11,
     color: colors.muted,
     fontWeight: '700',
+    flexShrink: 1,
+  },
+  roomSubLink: {
+    fontSize: 11,
+    color: colors.coral,
+    fontWeight: '800',
   },
   inviteBtn: {
     backgroundColor: colors.coral,

@@ -38,6 +38,7 @@ import {
   MainScreen,
   PULL_REFRESH_DIRECTION_RATIO,
   PULL_REFRESH_MIN_DY,
+  refreshRoomLight,
   resolvePullToRefresh,
   resolveSwipeTab,
   SWIPE_DIRECTION_RATIO,
@@ -181,7 +182,10 @@ describe('2탭 분리 — 1번 🏠 Home / 2번 💬 Meetup', () => {
     expect(tid('open_background_edit')).not.toBeNull();
     expect(bodyText()).toContain(DICTIONARIES.ko.bgEdit);
     expect(bodyText()).toContain(DICTIONARIES.ko.fontLabelShort);
-    expect(bodyText()).toContain(DICTIONARIES.ko.timerLabel);
+    // 남은 시간 카운트다운 박스 대신 `요금 안내 보기 ›` 링크만 남는다
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.timerLabel);
+    expect(bodyText()).not.toMatch(/시간 \d+분 \d+초 남음/);
+    expect(mustTid('open_pricing_link').textContent).toContain(DICTIONARIES.ko.viewPlans);
     expect(tid('room_title_text')?.textContent).toBe('Ki-Meetup');
     expect(tid('room_title_edit')?.textContent).toContain('✏️');
     expect(tid('open_invite')).not.toBeNull();
@@ -215,6 +219,8 @@ describe('2탭 분리 — 1번 🏠 Home / 2번 💬 Meetup', () => {
     expect(tid('broadcast_stage')).toBeNull();
     expect(tid('open_background_edit')).toBeNull();
     expect(bodyText()).not.toContain(DICTIONARIES.ko.timerLabel);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.viewPlans);
+    expect(tid('open_pricing_link')).toBeNull();
     expect(bodyText()).not.toContain(DICTIONARIES.ko.bgEdit);
     expect(bodyText()).not.toContain('사람 (2/2) · AI 게스트 (2/2)');
     expect(tid('participant_avatar_u_kiwi')).toBeNull();
@@ -587,5 +593,28 @@ describe('당겨서 새로고침 (Pull-to-Refresh, 홈 맨 위에서 아래로 �
     await settle();
     expect(selectedTab()).toBe('tab_chat');
     expect(tid('pull_refresh_indicator')).toBeNull();
+  });
+});
+
+describe('새로고침 — 라이브 모드에서는 가벼운 스냅샷 재조회(refreshLive), 실패·비라이브만 reloadPage fallback', () => {
+  it('라이브 모드에서 refreshLive가 성공하면 페이지 reload 없이 true를 반환한다', async () => {
+    const refreshLive = vi.fn(async () => true);
+    expect(await refreshRoomLight(true, refreshLive)).toBe(true);
+    expect(refreshLive).toHaveBeenCalledTimes(1);
+  });
+
+  it('라이브 모드에서 refreshLive가 false를 반환하거나 던지면 false를 반환한다 (reloadPage fallback)', async () => {
+    expect(await refreshRoomLight(true, async () => false)).toBe(false);
+    expect(
+      await refreshRoomLight(true, async () => {
+        throw new Error('boom');
+      }),
+    ).toBe(false);
+  });
+
+  it('비라이브(데모/오류) 모드에서는 refreshLive를 부르지 않는다', async () => {
+    const refreshLive = vi.fn(async () => true);
+    expect(await refreshRoomLight(false, refreshLive)).toBe(false);
+    expect(refreshLive).not.toHaveBeenCalled();
   });
 });

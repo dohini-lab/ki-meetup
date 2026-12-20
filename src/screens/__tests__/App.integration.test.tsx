@@ -537,9 +537,22 @@ describe('DOM 통합 3 — 72시간 타이머와 읽기 전용 전환', () => {
     mount(freshState());
     await settle();
 
-    // 1번 홈 탭: 남은 무료 시간 표시
+    // 1번 홈 탭: 남은 시간 초 단위 카운트다운 박스는 사라지고 `요금 안내 보기 ›` 링크만 남는다
     expect(tid('home_tab')).not.toBeNull();
-    expect(bodyText()).toMatch(/2[01]시간 \d+분 \d+초 남음/);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.timerLabel);
+    expect(bodyText()).not.toMatch(/시간 \d+분 \d+초 남음/);
+    expect(mustTid('open_pricing_link').textContent).toContain(DICTIONARIES.ko.viewPlans);
+    // 링크를 누르면 요금 안내 모달이 열린다 (모달에도 초 단위 카운트다운은 없다)
+    clickTid('open_pricing_link');
+    await settle();
+    expect(tid('pricing_modal')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.pricingTitle);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.timerLabel);
+    expect(bodyText()).not.toMatch(/시간 \d+분 \d+초 남음/);
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('pricing_modal');
+    expect(tid('pricing_modal')).toBeNull();
 
     // 2번 Meetup(채팅) 탭: 입력창 사용 가능
     await openChatTab();
@@ -556,16 +569,26 @@ describe('DOM 통합 3 — 72시간 타이머와 읽기 전용 전환', () => {
     expect(tid('composer')).toBeNull();
     expect(tid('composer_readonly')).not.toBeNull();
     expect(bodyText()).toContain(DICTIONARIES.ko.readOnlyPlaceholder);
-    // 홈 탭에는 만료 배너
+    // 홈 탭에는 만료(읽기 전용) 경고 배너 (카운트다운 박스는 없음)
     await openHomeTab();
-    expect(bodyText()).toContain(DICTIONARIES.ko.timerExpired);
     expect(bodyText()).toContain(DICTIONARIES.ko.readOnlyBanner);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.timerExpired);
+    expect(bodyText()).not.toMatch(/시간 \d+분 \d+초 남음/);
+    // 요금 안내 모달의 만료 경고 배너는 그대로 동작한다
+    clickTid('open_pricing_link');
+    await settle();
+    expect(tid('pricing_modal')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.paywallExpiredBody);
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('pricing_modal');
+    expect(tid('pricing_modal')).toBeNull();
 
-    // 방금 개설: 72시간 남음 · 입력창 복귀
+    // 방금 개설: 만료 배너 사라지고 입력창 복귀
     clickTid('demo_time_start');
     await settle();
-    expect(bodyText()).toMatch(/72시간 \d+분 \d+초 남음/);
     expect(bodyText()).not.toContain(DICTIONARIES.ko.timerExpired);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.readOnlyBanner);
     await openChatTab();
     expect(tid('composer')).not.toBeNull();
     expect(tid('composer_readonly')).toBeNull();
@@ -575,6 +598,7 @@ describe('DOM 통합 3 — 72시간 타이머와 읽기 전용 전환', () => {
     await settle();
     await openHomeTab();
     expect(bodyText()).toContain('무료 합방 시간이 23시간 남았어요');
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.timerLabel);
     await openChatTab();
     expect(tid('composer')).not.toBeNull();
   });
@@ -715,7 +739,8 @@ describe('DOM 통합 5 — 4개 언어 i18n 즉시 전환과 번역 토글', () 
       // 1번 홈 탭 문구와 참여자 요약·기본 호스트 닉네임도 함께 즉시 바뀐다
       await openHomeTab();
       expect(bodyText(), locale).toContain(dict.roomTitle);
-      expect(bodyText(), locale).toContain(dict.timerLabel);
+      expect(bodyText(), locale).toContain(dict.viewPlans);
+      expect(bodyText(), locale).not.toContain(dict.timerLabel);
       expect(bodyText(), locale).toContain(dict.bgEdit);
       expect(mustTid('tab_home').textContent, locale).toBe(dict.tabHome);
       expect(mustTid('tab_chat').textContent, locale).toBe(dict.tabChat);

@@ -36,7 +36,7 @@ function renderMain(
 }
 
 describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', () => {
-  it('1번 홈 탭(기본): 방송 스테이지·요금 타이머·방 제목·번역·참여자 스트립만 렌더되고 채팅 말풍선/입력창은 없다', () => {
+  it('1번 홈 탭(기본): 방송 스테이지·요금 안내 링크·방 제목·번역·참여자 스트립만 렌더되고 채팅 말풍선/입력창은 없다', () => {
     const html = renderMain({ locale: 'ko' });
     // 상단 앱바 · 2탭 바
     expect(html).toContain('Ki-Meetup');
@@ -53,10 +53,15 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', (
     expect(html).toContain('data-testid="broadcast_stage"');
     expect(html).toContain(DICTIONARIES.ko.bgEdit);
     expect(html).toContain(DICTIONARIES.ko.fontLabelShort);
-    // 요금·72시간 카운팅
-    expect(html).toContain(DICTIONARIES.ko.timerLabel);
-    expect(html).toMatch(/2[01]시간 \d+분 \d+초 남음/);
+    // 요금 안내 — 남은 시간 카운트다운 카드·진행바는 없고, 제목 아래 상태 줄 옆 `요금 안내 보기 ›` 링크만 있다
+    expect(html).toContain(DICTIONARIES.ko.freeTrial);
     expect(html).toContain(DICTIONARIES.ko.dialogueAiUsage.replace('{n}', '2'));
+    expect(html).toContain(DICTIONARIES.ko.viewPlans);
+    expect(html).toContain('data-testid="open_pricing_link"');
+    expect(html).not.toContain(DICTIONARIES.ko.timerLabel);
+    expect(html).not.toContain(DICTIONARIES.ko.timerExpired);
+    expect(html).not.toMatch(/시간 \d+분 \d+초 남음/);
+    // 51시간 지난 방(72시간 중 21시간 남음)은 24시간 임박 경고 배너를 그대로 보여준다
     expect(html).toMatch(/무료 합방 시간이 2[01]시간 남았어요/);
     // 방 제목 · 초대
     expect(html).toContain('data-testid="room_title_text"');
@@ -127,6 +132,8 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', (
     expect(html).not.toContain('data-testid="broadcast_stage"');
     expect(html).not.toContain(DICTIONARIES.ko.bgEdit);
     expect(html).not.toContain(DICTIONARIES.ko.timerLabel);
+    expect(html).not.toContain(DICTIONARIES.ko.viewPlans);
+    expect(html).not.toContain('data-testid="open_pricing_link"');
     expect(html).not.toContain(DICTIONARIES.ko.translateCaption);
     expect(html).not.toContain('data-testid="translate_switch_main"');
     expect(html).not.toContain(DICTIONARIES.ko.roleToolAi);
@@ -154,8 +161,10 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', (
   it('72시간 만료 상태에서는 홈 탭에 읽기 전용 배너가 뜨고, 채팅 탭에는 입력창 대신 잠금 안내가 보인다', () => {
     const state = initRoomState(NOW, 73 * 3600 * 1000);
     const home = renderMain({ locale: 'ko', state });
-    expect(home).toContain(DICTIONARIES.ko.timerExpired);
     expect(home).toContain(DICTIONARIES.ko.readOnlyBanner);
+    // 남은 시간 카운트다운 박스는 없앴다 (만료되어도 타이머 문구 없음)
+    expect(home).not.toContain(DICTIONARIES.ko.timerLabel);
+    expect(home).not.toContain(DICTIONARIES.ko.timerExpired);
     const chat = renderMain({ locale: 'ko', state, tab: 'chat' });
     expect(chat).toContain(DICTIONARIES.ko.readOnlyPlaceholder);
     expect(chat).toContain('data-testid="composer_readonly"');
@@ -171,7 +180,7 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', (
       const home = renderMain({ locale });
       expect(home).toContain(DICTIONARIES[locale].tabHome);
       expect(home).toContain(DICTIONARIES[locale].tabChat);
-      expect(home).toContain(DICTIONARIES[locale].timerLabel);
+      expect(home).toContain(DICTIONARIES[locale].viewPlans);
       expect(home).toContain(DICTIONARIES[locale].bgEdit);
       expect(home).toContain(DICTIONARIES[locale].roomTitle);
       const chat = renderMain({ locale, tab: 'chat' });

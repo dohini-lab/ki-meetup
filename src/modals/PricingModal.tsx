@@ -16,7 +16,7 @@ import { colors, radii } from '../theme';
  *  - 실제 결제 연동 없음 (초기비용 0원 · 확인된 실현 수익 0원)
  */
 export function PricingModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { t, formatRemaining } = useI18n();
+  const { t } = useI18n();
   const { trial, members } = useRoom();
   const capacity = getDialogueAiCapacity(members);
   const toolAis = members.filter((m) => m.kind === 'tool_ai');
@@ -31,28 +31,10 @@ export function PricingModal({ visible, onClose }: { visible: boolean; onClose: 
       testID="pricing_modal"
       footer={<AppButton label={t('close')} onPress={onClose} tone="primary" style={{ flex: 1 }} />}
     >
-      {/* 타이머 */}
+      {/* 무료 체험 남은 시간 초 단위 카운트다운 박스는 제거 — 현재 인원·크레딧 요약만 보여준다 */}
       <SectionCard style={{ backgroundColor: colors.mintSoft }}>
-        <View style={styles.rowBetween}>
-          <Text style={styles.label}>⏱ {t('timerLabel')}</Text>
-          <Text style={styles.timer}>
-            {trial.expired
-              ? t('timerExpired')
-              : formatRemaining(trial.remainingHours, trial.remainingMinutes, trial.remainingSeconds)}
-          </Text>
-        </View>
-        <View style={styles.progressTrack}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${Math.round(trial.progress * 100)}%`,
-                backgroundColor: trial.expired || trial.show1hBanner ? colors.coral : trial.show24hBanner ? colors.amber : colors.teal,
-              },
-            ]}
-          />
-        </View>
         <View style={styles.chipRow}>
+          <Badge label={t('freeTrial')} bg={colors.card} fg={colors.teal} />
           <Badge label={t('dialogueAiUsage', { n: capacity.current })} bg={colors.card} fg={colors.teal} />
           {toolAis.length > 0 ? (
             <Badge

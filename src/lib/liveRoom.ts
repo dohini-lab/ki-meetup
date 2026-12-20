@@ -234,10 +234,18 @@ export interface LiveRoomConnection {
   updateRoomTitle: (title: string) => Promise<boolean>;
   /** 호스트(방장)가 자기 자신을 제외한 참여자/AI 멤버를 내보낸다 (kick_room_member RPC). */
   kickMember: (memberId: string) => Promise<boolean>;
+  /**
+   * 가벼운 인앱 새로고침 — 페이지 전체를 reload 하지 않고 rooms·room_members·messages 의
+   * 최신 스냅샷만 Supabase에서 바로 다시 읽어 onSnapshot 으로 반영한다(보통 0.2초 내외).
+   * 실패(타임아웃·오류) 시 false.
+   */
+  refreshSnapshot: () => Promise<boolean>;
   disconnect: () => void;
 }
 
 const CONNECT_TIMEOUT_MS = 12_000;
+/** 가벼운 새로고침(refreshSnapshot)의 스냅샷 재조회 제한 시간 */
+const REFRESH_TIMEOUT_MS = 8_000;
 const SUBSCRIBE_TIMEOUT_MS = 10_000;
 const MESSAGE_LIMIT = 500;
 /** 첨부 JSON이 너무 크면 이미지 data URI를 DB에 넣지 않는다 (메시지 행 비대화 방지) */
@@ -349,26 +357,46 @@ export async function connectLiveRoom(opts: {
   }
   const roomId = rpc.data;
 
-  // 3) 초기 스냅샷 (새로고침해도 DB에서 대화를 다시 읽는다)
-  const [roomRes, membersRes, messagesRes] = await withTimeout(
-    Promise.all([
-      client.from('rooms').select('*').eq('id', roomId).single(),
-      client.from('room_members').select('*').eq('room_id', roomId).order('joined_at', { ascending: true }),
-      client
-        .from('messages')
-        .select('*')
-        .eq('room_id', roomId)
-        .order('created_at', { ascending: true })
-        .limit(MESSAGE_LIMIT),
-    ]),
-    CONNECT_TIMEOUT_MS,
-    'snapshot',
-  );
-  if (roomRes.error || membersRes.error || messagesRes.error || !roomRes.data) {
+  // 3) 스냅샷 조회 — 초기 연결과 refreshSnapshot(가벼운 새로고침)이 같은 경로를 쓴다.
+  interface RawSnapshot {
+    room: LiveRoomRow;
+    members: LiveMemberRow[];
+    messages: LiveMessageRow[];
+  }
+  const fetchRawSnapshot = async (timeoutMs: number): Promise<RawSnapshot | null> => {
+    try {
+      const [roomRes, membersRes, messagesRes] = await withTimeout(
+        Promise.all([
+          client.from('rooms').select('*').eq('id', roomId).single(),
+          client.from('room_members').select('*').eq('room_id', roomId).order('joined_at', { ascending: true }),
+          client
+            .from('messages')
+            .select('*')
+            .eq('room_id', roomId)
+            .order('created_at', { ascending: true })
+            .limit(MESSAGE_LIMIT),
+        ]),
+        timeoutMs,
+        'snapshot',
+      );
+      if (roomRes.error || membersRes.error || messagesRes.error || !roomRes.data) return null;
+      return {
+        room: roomRes.data as LiveRoomRow,
+        members: (membersRes.data ?? []) as LiveMemberRow[],
+        messages: (messagesRes.data ?? []) as LiveMessageRow[],
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  // 초기 스냅샷 (새로고침해도 DB에서 대화를 다시 읽는다)
+  const initial = await fetchRawSnapshot(CONNECT_TIMEOUT_MS);
+  if (!initial) {
     callbacks.onStatus('disconnected');
     return null;
   }
-  const members = (membersRes.data ?? []) as LiveMemberRow[];
+  const { room: roomRow, members, messages: messageRows } = initial;
   // 내 멤버 행 — 사람은 role='human', 외부 AI 초대 링크로 들어온 AI 게스트는 role='ai'.
   const meRow =
     members.find((m) => m.user_id === meUserId && m.role === 'human') ??
@@ -447,9 +475,9 @@ export async function connectLiveRoom(opts: {
   });
 
   callbacks.onSnapshot({
-    room: roomRes.data as LiveRoomRow,
+    room: roomRow,
     members,
-    messages: (messagesRes.data ?? []) as LiveMessageRow[],
+    messages: messageRows,
     meUserId,
     meMemberId,
   });
@@ -522,6 +550,23 @@ export async function connectLiveRoom(opts: {
         const res = await client.from('rooms').update({ title }).eq('id', roomId).select('*').single();
         if (res.error || !res.data) return false;
         callbacks.onRoom(res.data as LiveRoomRow);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async refreshSnapshot(): Promise<boolean> {
+      try {
+        // rooms · room_members · messages 최신 스냅샷만 병렬로 바로 다시 읽는다
+        const snap = await fetchRawSnapshot(REFRESH_TIMEOUT_MS);
+        if (!snap) return false;
+        callbacks.onSnapshot({
+          room: snap.room,
+          members: snap.members,
+          messages: snap.messages,
+          meUserId,
+          meMemberId,
+        });
         return true;
       } catch {
         return false;
