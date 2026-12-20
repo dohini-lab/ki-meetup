@@ -6,7 +6,6 @@ import { getEmotion } from '../domain/emotions';
 import { MENTION_ALL_TOKENS } from '../domain/mentions';
 import { getMessageTranslation } from '../domain/translation';
 import type { Artifact, Locale, Member, Message } from '../domain/types';
-import { useNow } from '../hooks/useNow';
 import { useI18n } from '../i18n';
 import { useRoom } from '../state/RoomContext';
 import { colors, radii, roleColor } from '../theme';
@@ -53,7 +52,6 @@ export function MessageBubble({
   onRunArtifact,
   onOpenArtifact,
   onRequestChanges,
-  nowMs,
 }: {
   message: Message;
   member: Member | undefined;
@@ -61,7 +59,6 @@ export function MessageBubble({
   onRunArtifact?: (artifactId: string) => void;
   onOpenArtifact?: (artifactId: string) => void;
   onRequestChanges?: (memberName: string) => void;
-  nowMs?: number;
 }) {
   const { t, locale } = useI18n();
   const { members, me, room } = useRoom();
@@ -105,7 +102,7 @@ export function MessageBubble({
               {emotion.emoji}
             </Text>
           ) : null}
-          <MessageTime createdAt={message.createdAt} nowMs={nowMs} />
+          <MessageTime createdAt={message.createdAt} />
         </View>
 
         <View style={[styles.bubble, isMine && styles.bubbleMine]}>
@@ -186,14 +183,12 @@ export function MessageBubble({
 }
 
 /**
- * 말풍선 시각("3분 전") — 이 텍스트만 30초마다 스스로 갱신한다.
- * (예전에는 MainScreen 이 useNow(30000) 으로 화면 전체를 30초마다 리렌더했다.)
- * nowMs 가 주어지면(테스트·고정 시각) 자체 타이머 없이 그 값을 쓴다.
+ * 말풍선 시각 — 상대 시간("3분 전") 대신 실제 시계 시각을 현재 언어로 표시한다.
+ * ISO 시각에서 바로 계산하므로 시간이 흐르며 바뀌지 않고, 타이머(useNow)도 없다.
  */
-function MessageTime({ createdAt, nowMs }: { createdAt: string; nowMs?: number }) {
-  const { formatAgo } = useI18n();
-  const tick = useNow(nowMs === undefined ? 30_000 : 0);
-  return <Text style={styles.time}>{formatAgo(createdAt, nowMs ?? tick)}</Text>;
+function MessageTime({ createdAt }: { createdAt: string }) {
+  const { formatMessageTime } = useI18n();
+  return <Text style={styles.time}>{formatMessageTime(createdAt)}</Text>;
 }
 
 function ArtifactCard({

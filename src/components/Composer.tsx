@@ -1,7 +1,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Image,
-  Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -34,6 +34,8 @@ export interface ComposerHandle {
   /** `@이름 `을 입력창 맨 앞에 넣고 포커스 (결과물 카드의 "수정 요청"에서 사용) */
   insertMention: (name: string) => void;
   focus: () => void;
+  /** 입력창 포커스 해제 — 채팅 말풍선 영역을 터치했을 때 자판을 내리는 데 사용 */
+  blur: () => void;
 }
 
 /**
@@ -97,6 +99,7 @@ export const Composer = forwardRef<
       inputRef.current?.focus();
     },
     focus: () => inputRef.current?.focus(),
+    blur: () => inputRef.current?.blur(),
   }));
 
   const mentionQuery = useMemo(() => getMentionQuery(text, caret), [text, caret]);
@@ -235,10 +238,16 @@ export const Composer = forwardRef<
     setAttachments([]);
     setAttachError(null);
     setEmotionOpen(false);
-    // 전송 직후 자판을 내려(iOS Safari·네이티브 모두) 위쪽 채팅 말풍선이 가리지 않게 한다
-    inputRef.current?.blur();
-    Keyboard.dismiss();
+    // 카톡처럼 전송 뒤에도 입력창 포커스를 유지해 다음 메시지를 바로 이어서 입력할 수 있게 한다.
+    // (자판은 사용자가 위쪽 채팅 말풍선 영역을 터치할 때 MainScreen에서 내린다)
+    inputRef.current?.focus();
   };
+
+  // 웹/iOS Safari: 전송 버튼을 눌러도 입력창 포커스가 빠지지 않게 mousedown 기본 동작(포커스 이동)을 막는다
+  const keepFocusOnMouseDown =
+    Platform.OS === 'web'
+      ? ({ onMouseDown: (e: { preventDefault?: () => void }) => e.preventDefault?.() } as object)
+      : {};
 
   if (trial.expired) {
     return (
@@ -391,6 +400,7 @@ export const Composer = forwardRef<
         </View>
         <Pressable
           testID="composer_send"
+          {...keepFocusOnMouseDown}
           onPress={submit}
           disabled={!canSend}
           accessibilityRole="button"

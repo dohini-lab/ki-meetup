@@ -275,11 +275,6 @@ export const ko = {
   oflFullTitle: 'SIL Open Font License 1.1 전문',
   bundledPath: '번들 경로: {path}',
   sourceUrl: '출처: {url}',
-
-  // time
-  timeJustNow: '방금 전',
-  timeMinutesAgo: '{n}분 전',
-  timeHoursAgo: '{n}시간 전',
 } as const;
 
 export type TranslationKey = keyof typeof ko;
@@ -531,10 +526,6 @@ export const en: Record<TranslationKey, string> = {
   oflFullTitle: 'SIL Open Font License 1.1 full text',
   bundledPath: 'Bundled at: {path}',
   sourceUrl: 'Source: {url}',
-
-  timeJustNow: 'just now',
-  timeMinutesAgo: '{n}m ago',
-  timeHoursAgo: '{n}h ago',
 };
 
 export const ja: Record<TranslationKey, string> = {
@@ -782,10 +773,6 @@ export const ja: Record<TranslationKey, string> = {
   oflFullTitle: 'SIL Open Font License 1.1 全文',
   bundledPath: '同梱パス：{path}',
   sourceUrl: '出典：{url}',
-
-  timeJustNow: 'たった今',
-  timeMinutesAgo: '{n}分前',
-  timeHoursAgo: '{n}時間前',
 };
 
 export const es: Record<TranslationKey, string> = {
@@ -1039,10 +1026,6 @@ export const es: Record<TranslationKey, string> = {
   oflFullTitle: 'Texto completo de SIL Open Font License 1.1',
   bundledPath: 'Ruta incluida: {path}',
   sourceUrl: 'Fuente: {url}',
-
-  timeJustNow: 'ahora mismo',
-  timeMinutesAgo: 'hace {n} min',
-  timeHoursAgo: 'hace {n} h',
 };
 
 export const DICTIONARIES: Record<Locale, Record<TranslationKey, string>> = {

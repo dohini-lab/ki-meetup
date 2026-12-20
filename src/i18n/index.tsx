@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useMemo, useState } from
 
 import type { Locale } from '../domain/types';
 import { DICTIONARIES, LOCALES, LOCALE_NAMES, type TranslationKey } from './locales';
+import { formatMessageTime as formatMessageTimeForLocale } from './time';
 
 export { LOCALES, LOCALE_NAMES };
 export type { TranslationKey };
@@ -50,8 +51,8 @@ export interface I18nContextValue {
   deviceLocale: Locale;
   setLocale: (locale: Locale) => void;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
-  /** ISO 시각을 "3분 전" 형태의 현재 언어 문자열로 변환 */
-  formatAgo: (iso: string, nowMs?: number) => string;
+  /** ISO 시각을 현재 언어의 실제 시계 시각 문자열로 변환 (오늘: `오후 07:14`, 이전 날짜: `12/19 오후 07:14`) */
+  formatMessageTime: (iso: string, nowMs?: number) => string;
   /** 남은 시간을 "H시간 M분 S초 남음" 형태로 변환 */
   formatRemaining: (hours: number, minutes: number, seconds: number) => string;
 }
@@ -76,15 +77,9 @@ export function I18nProvider({
     [locale],
   );
 
-  const formatAgo = useCallback(
-    (iso: string, nowMs: number = Date.now()) => {
-      const diff = Math.max(0, nowMs - new Date(iso).getTime());
-      const minutes = Math.floor(diff / 60000);
-      if (minutes < 1) return t('timeJustNow');
-      if (minutes < 60) return t('timeMinutesAgo', { n: minutes });
-      return t('timeHoursAgo', { n: Math.floor(minutes / 60) });
-    },
-    [t],
+  const formatMessageTime = useCallback(
+    (iso: string, nowMs: number = Date.now()) => formatMessageTimeForLocale(iso, locale, nowMs),
+    [locale],
   );
 
   const formatRemaining = useCallback(
@@ -100,10 +95,10 @@ export function I18nProvider({
       deviceLocale,
       setLocale,
       t,
-      formatAgo,
+      formatMessageTime,
       formatRemaining,
     }),
-    [locale, deviceLocale, t, formatAgo, formatRemaining],
+    [locale, deviceLocale, t, formatMessageTime, formatRemaining],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

@@ -7,6 +7,7 @@
 import React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { Keyboard } from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const { imagePickerMock, clipboardMock, pickFileMock } = vi.hoisted(() => ({
@@ -1233,11 +1234,11 @@ describe('DOM 통합 9 — 컴팩트 글쓰기 박스: 감정 팝오버·멘션 
 });
 
 // ---------------------------------------------------------------------------
-// 시나리오 10 — 전송 후 자판 내려감(blur + Keyboard.dismiss)과 최신 말풍선 스크롤
+// 시나리오 10 — 전송 후 입력창 포커스 유지(자판 유지) · 채팅 말풍선 영역 터치로 자판 내림
 // ---------------------------------------------------------------------------
 
-describe('DOM 통합 10 — 전송 직후 자판이 내려가고 최신 말풍선으로 스크롤된다', () => {
-  it('전송 버튼을 누르면 입력창이 blur되고 포커스가 풀리며, 새 말풍선이 목록 맨 끝에 붙는다', async () => {
+describe('DOM 통합 10 — 전송 뒤에도 입력창 포커스가 유지되고, 채팅 말풍선 영역을 터치하면 자판이 내려간다', () => {
+  it('전송 버튼을 눌러도 입력창이 blur되지 않고 포커스가 유지되어 다음 메시지를 바로 이어서 보낼 수 있다', async () => {
     mount(freshState(), 'ko');
     await settle();
     await openChatTab();
@@ -1248,28 +1249,36 @@ describe('DOM 통합 10 — 전송 직후 자판이 내려가고 최신 말풍�
     await settle();
     expect(document.activeElement).toBe(input);
     const blurSpy = vi.spyOn(input, 'blur');
+    const dismissSpy = vi.spyOn(Keyboard, 'dismiss');
 
-    typeInto(input, '@키래 자판 좀 내려가');
+    typeInto(input, '@키래 자판 유지 확인');
     clickTid('composer_send');
     await settle();
 
-    // 전송 직후 blur 호출 + 포커스 해제 (모바일 사파리·네이티브 자판 내려감)
-    expect(blurSpy).toHaveBeenCalled();
-    expect(document.activeElement).not.toBe(input);
+    // 전송 직후: 텍스트만 비워지고 입력창 포커스 유지 (blur / Keyboard.dismiss 호출 없음)
+    expect(blurSpy).not.toHaveBeenCalled();
+    expect(dismissSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
     expect(input.value).toBe('');
 
     // 새 말풍선이 추가되고 메시지 목록의 마지막 말풍선으로 붙는다
     const list = mustTid('chat_message_list');
-    expect(list.textContent).toContain('@키래 자판 좀 내려가');
+    expect(list.textContent).toContain('@키래 자판 유지 확인');
     const bubbles = list.querySelectorAll('[data-testid="message_avatar"]');
     const lastRow = bubbles[bubbles.length - 1]?.parentElement?.parentElement as HTMLElement | null;
     expect(lastRow?.textContent).toContain(DICTIONARIES.ko.sentResponders.replace('{names}', '키래'));
 
-    // 첨부만 보낸 경우에도 blur가 호출된다
-    clickTid('composer_mention_button');
+    // 포커스가 살아 있으니 바로 다음 메시지를 이어서 입력·전송할 수 있다 (카톡식 연속 전송)
+    typeInto(input, '두 번째 메시지');
+    clickTid('composer_send');
     await settle();
+    expect(list.textContent).toContain('두 번째 메시지');
     expect(document.activeElement).toBe(input);
-    const blurSpy2 = vi.spyOn(input, 'blur');
+    expect(input.value).toBe('');
+
+    // 첨부만 보낸 경우에도 포커스가 유지된다
+    blurSpy.mockClear();
+    dismissSpy.mockClear();
     pickFileMock.mockResolvedValueOnce({
       status: 'picked',
       file: { name: '메모.txt', mimeType: 'text/plain', sizeBytes: 12 },
@@ -1278,11 +1287,127 @@ describe('DOM 통합 10 — 전송 직후 자판이 내려가고 최신 말풍�
     await settle();
     clickTid('composer_send');
     await settle();
-    expect(blurSpy2).toHaveBeenCalled();
-    expect(document.activeElement).not.toBe(input);
+    expect(blurSpy).not.toHaveBeenCalled();
+    expect(dismissSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+    expect(list.textContent).toContain('메모.txt');
 
     blurSpy.mockRestore();
-    blurSpy2.mockRestore();
+    dismissSpy.mockRestore();
+  });
+
+  it('전송 버튼은 mousedown 기본 동작을 막아 웹·iOS Safari에서 입력창 포커스가 빠지지 않게 한다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+
+    const input = mustTid<HTMLTextAreaElement>('composer_input');
+    typeInto(input, '포커스 확인');
+    await settle();
+    const sendBtn = mustTid('composer_send');
+    const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    act(() => {
+      sendBtn.dispatchEvent(ev);
+    });
+    expect(ev.defaultPrevented).toBe(true);
+  });
+
+  it('채팅 말풍선 영역을 터치(클릭)하면 입력창이 blur되고 자판이 내려가며, 말풍선 안 결과물 버튼 클릭은 방해하지 않는다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+
+    const input = mustTid<HTMLTextAreaElement>('composer_input');
+    clickTid('composer_mention_button');
+    await settle();
+    expect(document.activeElement).toBe(input);
+
+    const blurSpy = vi.spyOn(input, 'blur');
+    const dismissSpy = vi.spyOn(Keyboard, 'dismiss');
+
+    // 1) 말풍선 본문 글(인터랙티브 요소 아님)을 클릭 → blur + Keyboard.dismiss 로 자판이 내려간다
+    const list = mustTid('chat_message_list');
+    const bubbleText = Array.from(list.querySelectorAll('div')).find(
+      (el) => el.textContent === "다들 안녕! 오늘 합방 주제는 '주말에 바로 쓸 수 있는 미니 앱 만들기'야.",
+    );
+    expect(bubbleText).toBeTruthy();
+    click(bubbleText);
+    await settle();
+    expect(blurSpy).toHaveBeenCalledTimes(1);
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(input);
+
+    // 2) 다시 포커스한 뒤 말풍선 안 결과물 실행 버튼을 클릭 → 자판 내림 처리 없이 버튼 동작(샌드박스 모달 열림)
+    clickTid('composer_mention_button');
+    await settle();
+    expect(document.activeElement).toBe(input);
+    blurSpy.mockClear();
+    dismissSpy.mockClear();
+    const runBtn = mustTid('run_art_wash_timer');
+    expect(list.contains(runBtn)).toBe(true);
+    click(runBtn);
+    await settle();
+    expect(blurSpy).not.toHaveBeenCalled();
+    expect(dismissSpy).not.toHaveBeenCalled();
+    expect(tid('sandbox_modal')).not.toBeNull();
+
+    blurSpy.mockRestore();
+    dismissSpy.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 10-b — 말풍선 시각은 상대 시간 대신 실제 시계 시각(로케일별) · 타이머 없음
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 10-b — 말풍선 시각이 실제 시계 시각으로 표시된다', () => {
+  it('오늘 메시지는 시계 시각만, 어제 이전 메시지는 날짜+시각을 보여 주고 30초 타이머를 쓰지 않는다', async () => {
+    // 로컬 시간대 기준 2026-12-20 19:14 로 시각 고정 (Date만 가짜로, 타이머는 실제 유지)
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 20, 19, 14, 0, 0));
+    try {
+      const intervalSpy = vi.spyOn(globalThis, 'setInterval');
+      const base = freshState();
+      const state: RoomState = {
+        ...base,
+        messages: base.messages.map((m, idx) => {
+          if (idx === 0) return { ...m, createdAt: new Date(2026, 11, 20, 9, 5, 0, 0).toISOString() };
+          if (idx === 1) return { ...m, createdAt: new Date(2026, 11, 19, 19, 14, 0, 0).toISOString() };
+          return m;
+        }),
+      };
+      mount(state, 'ko');
+      await settle();
+      await openChatTab();
+
+      const list = mustTid('chat_message_list');
+      // ko: 오늘은 `오전 09:05`, 어제는 `12/19 오후 07:14` (시 두 자리 0패딩)
+      expect(list.textContent).toContain('오전 09:05');
+      expect(list.textContent).toContain('12/19 오후 07:14');
+      // 상대 시간 표기는 더 이상 나오지 않는다
+      expect(list.textContent).not.toContain('방금 전');
+      expect(list.textContent).not.toMatch(/\d+분 전/);
+      expect(list.textContent).not.toMatch(/\d+시간 전/);
+      // 말풍선 시각을 위한 30초(30000ms) 인터벌 타이머가 없다
+      const delays = intervalSpy.mock.calls.map((call) => call[1]);
+      expect(delays).not.toContain(30000);
+      intervalSpy.mockRestore();
+
+      // 영어 로케일: `9:05 AM` · `12/19 7:14 PM`
+      act(() => root!.unmount());
+      root = null;
+      container?.remove();
+      container = null;
+      document.body.innerHTML = '';
+      mount(state, 'en');
+      await settle();
+      await openChatTab();
+      const enList = mustTid('chat_message_list');
+      expect(enList.textContent).toContain('9:05 AM');
+      expect(enList.textContent).toContain('12/19 7:14 PM');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

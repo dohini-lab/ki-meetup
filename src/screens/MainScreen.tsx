@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -101,6 +102,20 @@ interface ChatBannerState {
   memberId: string;
   name: string;
   preview: string;
+}
+
+/**
+ * 채팅 말풍선 영역을 터치(탭)해 자판을 내릴 때 제외할 인터랙티브 요소 선택자
+ *  - 말풍선 안 결과물 실행/파일 열기/수정 요청 버튼과 링크 클릭은 방해하지 않는다
+ */
+export const CHAT_INTERACTIVE_SELECTOR =
+  'a, button, input, textarea, select, [role="button"], [role="link"], [contenteditable="true"]';
+
+/** 클릭(터치) 대상이 말풍선 안의 버튼·링크 등 인터랙티브 요소(또는 그 자식)인지 판별 */
+export function isChatInteractiveTarget(target: EventTarget | null): boolean {
+  const el = target as Element | null;
+  if (!el || typeof el.closest !== 'function') return false;
+  return Boolean(el.closest(CHAT_INTERACTIVE_SELECTOR));
 }
 
 /** 배너 미리보기 본문을 한 줄로 정리하고 최대 길이로 자른다 (줄바꿈·연속 공백 → 공백 1칸) */
@@ -421,8 +436,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     };
   }, []);
 
-  const scrollChatToEnd = useCallback(() => {
-    const node = chatScrollRef.current;
+  const scrollChatToEnd = useCallback(() => {    const node = chatScrollRef.current;
     if (!node || typeof node.scrollToEnd !== 'function') return;
     try {
       node.scrollToEnd({ animated: true });
@@ -461,6 +475,27 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     setArtifactCollapsed(true);
     scheduleScrollToEnd();
   }, [scheduleScrollToEnd]);
+
+  /** 채팅 목록(글 써진 말풍선 영역)을 터치(탭)하면 자판을 내린다 — 전송 직후에는 입력창 포커스를 유지하고 여기서만 내린다 */
+  const dismissChatKeyboard = useCallback(() => {
+    composerRef.current?.blur();
+    Keyboard.dismiss();
+  }, []);
+
+  // 웹(iOS 사파리 포함): react-native-web의 ScrollView는 탭으로 자판을 내리지 않으므로
+  // 채팅 말풍선 목록 DOM 노드에 click 리스너를 붙인다. 스크롤 드래그 중에는 click이 발생하지 않으며,
+  // 말풍선 안 버튼·링크(인터랙티브 요소) 클릭은 건드리지 않는다. (네이티브는 keyboardShouldPersistTaps="handled"가 처리)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || tab !== 'chat') return;
+    const node = chatScrollRef.current as unknown as HTMLElement | null;
+    if (!node || typeof node.addEventListener !== 'function') return;
+    const onClick = (event: MouseEvent) => {
+      if (isChatInteractiveTarget(event.target)) return;
+      dismissChatKeyboard();
+    };
+    node.addEventListener('click', onClick);
+    return () => node.removeEventListener('click', onClick);
+  }, [tab, dismissChatKeyboard]);
 
   const [inviteVisible, setInviteVisible] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -1066,12 +1101,13 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
             </View>
           </View>
 
-          {/* 독립 채팅창: 메시지 리스트 스크롤 영역 */}
+          {/* 독립 채팅창: 메시지 리스트 스크롤 영역 — 드래그 시 자판 내림(on-drag) + 말풍선 영역 탭 시 자판 내림 */}
           <ScrollView
             ref={chatScrollRef}
             testID="chat_message_list"
             style={styles.chatScroll}
             contentContainerStyle={styles.chatScrollContent}
+            keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             onContentSizeChange={() => chatScrollRef.current?.scrollToEnd({ animated: true })}
           >
