@@ -6,6 +6,7 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import { FONT_LOAD_MAP } from './src/domain/fontAssets';
 import { I18nProvider } from './src/i18n';
 import { MainScreen } from './src/screens/MainScreen';
+import { installViewportScrollReset, type ScrollResetDocument, type ScrollResetWindow } from './src/lib/viewportLock';
 import { RoomProvider } from './src/state/RoomContext';
 import { colors, SYSTEM_FONT } from './src/theme';
 
@@ -26,6 +27,16 @@ export default function App() {
       root.style.minWidth = '0';
       root.style.overflowX = 'hidden';
     }
+  }, []);
+
+  // 웹(iOS 홈 화면 웹앱 PWA 포함): 다른 앱을 갔다 돌아오면 뷰포트가 위로 밀려
+  // 상단바가 노치/상태바 뒤로 말려 올라가는 현상 → visibilitychange·pageshow·focus 시 즉시 (0, 0)으로 원복
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') return;
+    return installViewportScrollReset(
+      window as unknown as ScrollResetWindow,
+      document as unknown as ScrollResetDocument,
+    );
   }, []);
 
   if (!fontsLoaded && !fontError) {

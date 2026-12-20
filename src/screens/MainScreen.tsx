@@ -315,7 +315,7 @@ function LiveConnectingScreen() {
   const compactHeader = viewportWidth > 0 && viewportWidth < COMPACT_HEADER_BREAKPOINT;
   return (
     <View style={styles.root} testID="live_connecting">
-      <View style={styles.appBar}>
+      <View style={styles.appBar} testID="app_bar">
         <View style={[styles.appBarInner, compactHeader && styles.appBarInnerCompact]}>
           <View style={[styles.brandWrap, compactHeader && styles.brandWrapCompact]}>
             <Text testID="app_brand" style={[styles.brand, compactHeader && styles.brandCompact]} numberOfLines={1}>
@@ -816,7 +816,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
 
   return (
     <View style={styles.root}>
-      <View style={styles.appBar}>
+      <View style={styles.appBar} testID="app_bar">
         <View style={[styles.appBarInner, compactHeader && styles.appBarInnerCompact]}>
           <View style={[styles.brandWrap, compactHeader && styles.brandWrapCompact]}>
             <Text testID="app_brand" style={[styles.brand, compactHeader && styles.brandCompact]} numberOfLines={1}>
@@ -884,7 +884,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       </View>
 
       {/* 2탭 전환 바: 1번 홈 / 2번 채팅 */}
-      <View style={styles.tabBar} accessibilityRole="tablist">
+      <View style={styles.tabBar} testID="tab_bar" accessibilityRole="tablist">
         <View style={styles.tabBarInner}>
           <Pressable
             testID="tab_home"
@@ -1336,13 +1336,17 @@ const styles = StyleSheet.create({
   },
   root: {
     flex: 1,
+    flexDirection: 'column',
     width: '100%',
     maxWidth: '100%',
     minWidth: 0,
+    minHeight: 0,
     overflow: 'hidden',
     backgroundColor: colors.cream,
   },
+  /** 상단 헤더 — flexShrink: 0 으로 고정 쉘. 웹(iOS PWA)에서는 index.html CSS 가 env(safe-area-inset-top) 만큼 paddingTop 을 준다 */
   appBar: {
+    flexShrink: 0,
     backgroundColor: colors.card,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -1488,7 +1492,9 @@ const styles = StyleSheet.create({
   refreshBtnTextDone: {
     color: colors.white,
   },
+  /** Home / Meetup 탭 바 — flexShrink: 0 으로 고정 쉘 (본문만 스크롤) */
   tabBar: {
+    flexShrink: 0,
     backgroundColor: colors.card,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -1750,11 +1756,17 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontFamily: SYSTEM_FONT,
   },
+  /** 본문 영역(Home / Meetup) — 헤더·탭바 아래 남은 공간만 차지하고 여기서만 스크롤된다.
+   *  웹에서는 index.html CSS(`[data-testid="tab_content"]`)가 overflow-y: auto 를 준다 */
   tabContent: {
     flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
     width: '100%',
     maxWidth: '100%',
     minWidth: 0,
+    minHeight: 0,
     overflow: 'hidden',
   },
   /** 새로고침 완료 피드백 토스트 — 탭 콘텐츠 맨 위 중앙에 잠깐 뜨는 알약 */
@@ -1810,6 +1822,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   artifactDock: {
+    flexShrink: 0,
     width: '100%',
     maxWidth: '100%',
     minWidth: 0,
@@ -1915,6 +1928,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   composerDock: {
+    flexShrink: 0,
     width: '100%',
     maxWidth: '100%',
     minWidth: 0,
