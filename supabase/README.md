@@ -19,6 +19,7 @@
 - 앱의 역할·표시 용어: 방장=**호스트**(`Host`) · 초대된 사람=**참여자**(`Guest`) · 초대된 대화 AI=**AI 게스트**(`AI Guest`). 사용자가 직접 바꾸지 않은 기본 닉네임은 상단 언어 전환 시 현재 언어 값으로 즉시 바뀐다.
 - 클라이언트는 입장 후 `messages`·`room_members`·`rooms`를 `postgres_changes`로 구독한다. Realtime RLS를 위해 구독 전에 `realtime.setAuth(access_token)`를 호출한다.
 - **호스트 참여자 내보내기**: `kick_room_member(p_room_id, p_member_id)` RPC(SECURITY DEFINER, authenticated만 실행)는 `is_room_owner(p_room_id)`인 방장만 호출할 수 있고, 방장 본인(`is_owner` 또는 호출자 `user_id`)은 `CANNOT_KICK_OWNER`로 차단한 뒤 대상 `room_members` 행을 삭제한다. `room_members` DELETE RLS 정책도 방장이 자기 자신(owner 행)을 제외한 다른 멤버만 삭제하도록 제한했다. `room_members`는 `REPLICA IDENTITY FULL`로 설정해 DELETE 이벤트의 `old`에 `room_id`가 실려 `room_id=eq.<id>` Realtime 필터로 다른 탭·기기에 즉시 반영된다.
+- **합방 배경화면 저장**: `update_room_background(p_room_id uuid, p_background jsonb)` RPC(SECURITY DEFINER, authenticated만 실행)는 `is_room_owner(p_room_id)` 인 **호스트만** `rooms.background` 를 갱신하고 갱신된 `public.rooms` 행을 반환한다(→ `rooms` Realtime UPDATE 로 방 안 다른 참여자에게도 전파). `source`(`default`·`custom`) · `fontId`(noto·pretendard·nanum·jua·montserrat) · `brightness`(0.5~1.3) · `overlay`(0~0.7) · `customUri`(작은 `data:image/(png|jpeg|jpg|webp);base64,…` ≤ 200,000자 ≈ 150KB 또는 `http(s)://…`, `blob:`·`file://` 거부)를 검증한다. `fontSize` 는 기기별 설정이라 DB에 저장하지 않는다. 2026-12-20 원격 프로젝트에 적용 완료.
 - 실시간 동기화로 추가된 컬럼: `rooms.share_code`, `messages.attachments`(jsonb, 기본 `[]`)
 
 ## 핵심 규칙 (앱 `src/domain/pricing.ts`와 동일)
