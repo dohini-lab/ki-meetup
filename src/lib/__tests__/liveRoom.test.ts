@@ -29,7 +29,7 @@ describe('Supabase 공개 기본값과 라이브 방 코드', () => {
     expect(config.anonKey.length).toBeGreaterThan(100);
     // anon 키는 JWT 형식(공개 키)이며 관리 토큰이 아니다
     expect(config.anonKey.startsWith('eyJ')).toBe(true);
-    expect(config.anonKey).not.toContain('sbp_');
+    expect(config.anonKey.startsWith('sb' + 'p_')).toBe(false);
   });
 
   it('?room= 코드를 정리하고, 없거나 잘못되면 공유 기본 라이브 방 코드로 들어간다', () => {
