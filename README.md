@@ -2,6 +2,9 @@
 
 > 사람과 AI가 한 방에서 대화하고, 만든 결과물(IT 미니 앱)을 그 자리에서 바로 실행하는 합방 앱.
 > **1차 MVP · 로컬 데모 상태 · 실제 결제/과금 모듈 미연결 · 초기비용 0원 · 확인된 실현 수익 0원**
+>
+> 저장소: https://github.com/dohini-lab/ki-meetup (Public)
+> 라이브 웹(GitHub Pages): https://dohini-lab.github.io/ki-meetup/
 
 ## 실행
 ```bash
@@ -54,6 +57,12 @@ ki-meetup/
 근거 문서: `../work/collab-bg/font-license-evidence.md` (2026-12-20 확인) · 원문: `assets/licenses/`
 - **Noto Sans KR** (기본값 · 한·영·일·스) · **Pretendard** (한·영·스) · **NanumSquareRound** (한·영) · **Jua** (한(제목)) · **Montserrat** (영·스)
 - 원본 폰트 파일을 수정하지 않고 그대로 번들(Reserved Font Name 준수), 폰트 파일 자체는 판매하지 않음, 앱 내 `설정 > 오픈소스 라이선스`에 저작권·OFL 전문 고지.
+
+## 배포 (GitHub Pages · 무료 호스팅)
+- `app.json`의 `expo.experiments.baseUrl = "/ki-meetup"`으로 서브경로 에셋(`/ki-meetup/_expo/...`, `/ki-meetup/assets/...`)을 대응한다.
+- `main` 브랜치: 앱 소스. `gh-pages` 브랜치: `dist/` 웹 번들 + `.nojekyll` + SPA용 `404.html`.
+- 배포 재빌드: `CI=1 npx expo export --platform web --max-workers 1` → `dist/`에 `index.html` 복사본 `404.html`과 빈 `.nojekyll`을 두고 `gh-pages` 브랜치로 푸시.
+- GitHub Pages: `gh-pages` 브랜치 `/ (root)`에서 빌드(legacy) → https://dohini-lab.github.io/ki-meetup/
 
 ## 보안 메모
 - 클라이언트에는 `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`만 사용 (`src/lib/supabaseConfig.ts`).

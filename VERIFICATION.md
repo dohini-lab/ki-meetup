@@ -64,6 +64,20 @@
 | 배경 | collab-bg-b-base PNG 729,770 B (번들에서 참조) |
 | 기타 | favicon.ico 14,510 B · metadata.json 49 B · `dist/` 총 22MB |
 
+## GitHub 푸시 · GitHub Pages 라이브 배포 (2026-12-20 15:15–15:24 KST)
+| 항목 | 결과 |
+|---|---|
+| `app.json` | `expo.experiments.baseUrl: "/ki-meetup"` 추가, `.gitignore`에 `scratch/` 추가 |
+| 재검증 | `npx tsc --noEmit` exit 0 · `npx vitest run` 12파일 **110테스트 전부 통과** · `CI=1 npx expo export --platform web --max-workers 1` 성공 |
+| `dist/index.html` | `<script src="/ki-meetup/_expo/static/js/web/index-aea9fd5d7701f07b8f6a071f0aec58de.js" defer>`, favicon `/ki-meetup/favicon.ico` |
+| JS 번들 | 628KB, 폰트 5종·배경 6개 에셋 경로 모두 `/ki-meetup/assets/assets/...`로 확인 · `SERVICE_ROLE_KEY`/`service_role` 문자열 없음 |
+| GitHub 저장소 | https://github.com/dohini-lab/ki-meetup (Public) — `main`(소스 93파일, 26MB) + `gh-pages`(`dist` 12파일, `404.html`·`.nojekyll` 포함) 푸시 |
+| 저장소 생성 | Pickle GitHub 연동 토큰으로는 `gh repo create` 불가(`403 Resource not accessible by integration`) → 사용자가 빈 Public 저장소 `ki-meetup` 생성 후 푸시 성공 |
+| Pages 활성화 | `gh api POST /repos/dohini-lab/ki-meetup/pages`는 `403 Resource not accessible by integration`이었으나, `gh-pages` 푸시 후 Pages가 자동 활성화됨(`status: building` → `built`, 빌드 커밋 `cd0472d`, 43.5초) |
+| 실브라우저 확인 | https://dohini-lab.github.io/ki-meetup/ 정상 렌더링 — 리소스 8/8 HTTP 200(JS·폰트 5종·배경·favicon), 실패 0, `Ki-Meetup · LIVE`·4개 언어(ko/en/ja/es) 즉시 전환·`⚡ 절약형/💬 일반형` 토글(확정 문구 포함) 동작 확인, `/ki-meetup/test-path`에서 `404.html` SPA 폴백 확인 |
+| 스크린샷 | `browser/ki-meetup-live-initial-2026-12-20-152249.png` · `browser/ki-meetup-live-composer-toggle-2026-12-20-152331.png` |
+| 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결) |
+
 ## 환경 제약으로 미실행 / 참고
 - `expo export` 기본 워커 수로는 이 컨테이너에서 Node V8 `Fatal process out of memory: Failed to reserve virtual memory for CodeRange` 발생 → `--max-workers 1`로 재시도해 성공.
 - 브라우저 도구는 별도 Windows PC에서 동작해 이 컨테이너의 로컬 정적 서버(`127.0.0.1`)에 접근할 수 없다. 실제 브라우저/실기기 인터랙션(사진 선택 네이티브 피커, 클립보드 복사, 실제 브라우저 iframe 스크립트 실행·애니메이션, 파일 저장, iOS/Android WebView)은 이 환경에서 직접 확인하지 못했고, happy-dom + React DOM + react-native-web 기반 DOM 통합 테스트와 SSR 스모크 테스트로 대체했다. (`expo-image-picker`·`expo-clipboard`는 모킹, iframe은 `sandbox`/`srcdoc` 속성과 `message` 이벤트 브릿지 핸들러를 검증)
