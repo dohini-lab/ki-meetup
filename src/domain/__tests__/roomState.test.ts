@@ -22,6 +22,13 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
     expect(state.room.background.fontId).toBe('noto');
   });
 
+  it('초기 방장 기본 닉네임은 언어별 호스트(Host/ホスト/Anfitrión)다', () => {
+    expect(initRoomState(NOW, 0, 'ko').members.find((m) => m.id === 'u_kiwi')?.name).toBe('호스트');
+    expect(initRoomState(NOW, 0, 'en').members.find((m) => m.id === 'u_kiwi')?.name).toBe('Host');
+    expect(initRoomState(NOW, 0, 'ja').members.find((m) => m.id === 'u_kiwi')?.name).toBe('ホスト');
+    expect(initRoomState(NOW, 0, 'es').members.find((m) => m.id === 'u_kiwi')?.name).toBe('Anfitrión');
+  });
+
   it('메시지 전송: 멘션 규칙으로 응답 대상이 기록된다', () => {
     const state = fresh();
     const next = roomReducer(state, {

@@ -5,6 +5,7 @@ import {
   mapLiveMember,
   mapLiveMessage,
   mapLiveRoom,
+  resolveJoinNickname,
   sortMessages,
   type LiveMemberRow,
   type LiveMessageRow,
@@ -46,6 +47,21 @@ describe('Supabase 공개 기본값과 라이브 방 코드', () => {
     expect(isDemoModeRequested('?room=kiwi-live&demo=1')).toBe(true);
     expect(isDemoModeRequested('')).toBe(false);
     expect(isDemoModeRequested('?room=kiwi-live')).toBe(false);
+  });
+});
+
+describe('라이브 방 입장 닉네임 정리', () => {
+  it('기본 닉네임(호스트·참여자/언어별 값)은 비워 RPC가 방장/게스트 역할에 맞게 정하고, 직접 수정한 이름만 보낸다', () => {
+    expect(resolveJoinNickname('')).toBe('');
+    expect(resolveJoinNickname('   ')).toBe('');
+    expect(resolveJoinNickname('호스트')).toBe('');
+    expect(resolveJoinNickname('참여자')).toBe('');
+    expect(resolveJoinNickname('Guest')).toBe('');
+    expect(resolveJoinNickname('Guest 2')).toBe('');
+    expect(resolveJoinNickname('参加者')).toBe('');
+    expect(resolveJoinNickname('Invitado')).toBe('');
+    expect(resolveJoinNickname('김키위')).toBe('김키위');
+    expect(resolveJoinNickname('  키위  ')).toBe('키위');
   });
 });
 

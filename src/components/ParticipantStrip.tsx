@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getEmotion } from '../domain/emotions';
-import { getToolAiCreditCost } from '../domain/pricing';
+import { getDialogueAiCapacity, getToolAiCreditCost } from '../domain/pricing';
 import type { Member } from '../domain/types';
 import { useI18n } from '../i18n';
 import { useRoom } from '../state/RoomContext';
@@ -25,12 +25,13 @@ export function ParticipantStrip({
 }) {
   const { t } = useI18n();
   const { members, me } = useRoom();
+  const capacity = getDialogueAiCapacity(members);
 
   return (
     <View style={styles.wrap}>
       <View style={styles.headerRow}>
-        <Text style={styles.title}>
-          {t('participants')} · {members.length}
+        <Text style={styles.title} testID="participant_summary">
+          {t('participantSummary', { n: capacity.current, limit: capacity.limit })}
         </Text>
         <Text style={styles.hint}>{t('aiAutoTurnNote')}</Text>
       </View>
@@ -74,7 +75,7 @@ function MemberCard({
       disabled={!isMe}
       onPress={isMe ? onPressMe : undefined}
       accessibilityRole={isMe ? 'button' : undefined}
-      accessibilityLabel={`${member.name} · ${t(roleLabelKey(member.kind))}`}
+      accessibilityLabel={`${member.name} · ${t(roleLabelKey(member.kind, member.isOwner))}`}
       style={[styles.card, isMe && styles.cardMe]}
     >
       <View testID={isMe ? 'participant_me_avatar' : undefined} style={styles.avatarPress}>
@@ -90,7 +91,7 @@ function MemberCard({
         {member.isOwner ? '👑 ' : ''}
         {member.name}
       </Text>
-      <Badge label={t(roleLabelKey(member.kind))} bg={palette.bg} fg={palette.fg} />
+      <Badge label={t(roleLabelKey(member.kind, member.isOwner))} bg={palette.bg} fg={palette.fg} />
       {member.kind === 'tool_ai' ? (
         <Text style={styles.credit}>{`${creditCost} ${t('creditsPerRun')}`}</Text>
       ) : null}

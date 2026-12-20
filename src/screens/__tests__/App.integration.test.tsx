@@ -50,7 +50,7 @@ function freshState(ageMs: number = DEFAULT_AGE_MS): RoomState {
   return initRoomState(Date.now(), ageMs);
 }
 
-/** 대화 AI·도구 AI를 모두 뺀 갓 개설한 방 (사람 2명) */
+/** AI 게스트·도구 AI를 모두 뺀 갓 개설한 방 (사람 2명) */
 function newRoomState(): RoomState {
   let state = initRoomState(Date.now(), 0);
   for (const id of ['ai_pickle', 'ai_kirae', 'tool_kling', 'tool_higgsfield']) {
@@ -188,7 +188,7 @@ describe('DOM 통합 1 — URL 초대 링크와 외부 AI 입장 시뮬레이션
       mount(newRoomState());
       await settle();
 
-      expect(bodyText()).toContain('대화 AI 0 / 2명 무료');
+      expect(bodyText()).toContain('AI 게스트 0 / 2명 무료');
 
       clickTid('open_invite');
       await settle();
@@ -200,7 +200,7 @@ describe('DOM 통합 1 — URL 초대 링크와 외부 AI 입장 시뮬레이션
       expect(bodyText()).not.toContain('ki-meetup.app');
       expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 0회 사용');
 
-      // 외부 AI 1~2명: 무료 입장 (사람 1명 + 대화 AI 2명 = 총 3명)
+      // 외부 AI 1~2명: 무료 입장 (사람 1명 + AI 게스트 2명 = 총 3명)
       const expectedNames = ['루나', '코코', '모모'];
       const freeNames = ['루나', '코코'];
       for (let i = 0; i < freeNames.length; i += 1) {
@@ -208,7 +208,7 @@ describe('DOM 통합 1 — URL 초대 링크와 외부 AI 입장 시뮬레이션
         clickTid('simulate_external_ai');
         await settle();
         expect(bodyText()).toContain(`${freeNames[i]} 님이 방에 합류했어요`);
-        expect(bodyText()).toContain(`대화 AI ${i + 1} / 2명 무료`);
+        expect(bodyText()).toContain(`AI 게스트 ${i + 1} / 2명 무료`);
       }
       expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 2회 사용');
       // 다음(3명째) 버튼에는 아직 안 들어온 프리셋 모모가 표시된다
@@ -218,7 +218,7 @@ describe('DOM 통합 1 — URL 초대 링크와 외부 AI 입장 시뮬레이션
       clickTid('simulate_external_ai');
       await settle();
       expect(bodyText()).toContain(DICTIONARIES.ko.blockedPaidBanner);
-      expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
+      expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
       expect(bodyText()).not.toContain('3 / 2명 무료');
       expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 2회 사용');
       expect(bodyText()).not.toContain('3회 사용');
@@ -228,11 +228,11 @@ describe('DOM 통합 1 — URL 초대 링크와 외부 AI 입장 시뮬레이션
 });
 
 // ---------------------------------------------------------------------------
-// 시나리오 2 — 도구 AI 추가 시 대화 AI 인원 제외 + 3명째 대화 AI 유료 안내
+// 시나리오 2 — 도구 AI 추가 시 AI 게스트 인원 제외 + 3명째 AI 게스트 유료 안내
 // ---------------------------------------------------------------------------
 
 describe('DOM 통합 2 — 참여자 관리: 도구 AI는 대화 인원에 포함되지 않는다', () => {
-  it('대화 AI 2명이 꽉 찬 방에서 3명째 대화 AI는 유료 안내로 막고, 도구 AI는 추가된다', async () => {
+  it('AI 게스트 2명이 꽉 찬 방에서 3명째 AI 게스트는 유료 안내로 막고, 도구 AI는 추가된다', async () => {
     let state = freshState();
     state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'tool_kling' });
     state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'tool_higgsfield' });
@@ -242,38 +242,38 @@ describe('DOM 통합 2 — 참여자 관리: 도구 AI는 대화 인원에 포�
     clickTid('open_members');
     await settle();
     expect(tid('members_modal')).not.toBeNull();
-    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
+    expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
     expect(bodyText()).toContain('2 / 2');
-    expect(bodyText()).toContain('참여자 · 4');
+    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
 
-    // 3명째 대화 AI: 차단 + 유료 안내 + 요금 안내 버튼
+    // 3명째 AI 게스트: 차단 + 유료 안내 + 요금 안내 버튼
     clickTid('add_dialogue_ai_external_luna');
     await settle();
     expect(bodyText()).toContain(DICTIONARIES.ko.paywallAiLimitBody);
     expect(bodyText()).toContain(DICTIONARIES.ko.viewPlans);
-    expect(bodyText()).toContain('참여자 · 4');
-    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
+    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
+    expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
 
-    // 도구 AI 추가: 대화 AI 수는 2 그대로, 참여자만 증가 + 크레딧 표시
+    // 도구 AI 추가: AI 게스트 수는 2 그대로, 참여자만 증가 + 크레딧 표시
     clickTid('add_tool_tool_kling');
     await settle();
     expect(bodyText()).toContain('클링 님을 추가했어요');
-    expect(bodyText()).toContain('참여자 · 5');
-    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
+    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
+    expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
     expect(bodyText()).toContain('5 크레딧/회');
 
     clickTid('add_tool_tool_higgsfield');
     await settle();
     expect(bodyText()).toContain('힉스필드 님을 추가했어요');
-    expect(bodyText()).toContain('참여자 · 6');
-    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
+    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
+    expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
     expect(bodyText()).toContain('3 크레딧/회');
 
-    // 도구 AI를 더 넣어도 3명째 대화 AI는 여전히 차단
+    // 도구 AI를 더 넣어도 3명째 AI 게스트는 여전히 차단
     clickTid('add_dialogue_ai_external_luna');
     await settle();
     expect(bodyText()).toContain(DICTIONARIES.ko.paywallAiLimitBody);
-    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
+    expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
   });
 });
 
@@ -461,13 +461,18 @@ describe('DOM 통합 5 — 4개 언어 i18n 즉시 전환과 번역 토글', () 
       expect(mustTid('composer_reply_toggle').textContent, locale).toContain(dict.replyLengthNormalShort);
       expect(bodyText(), locale).toContain(LOCALE_NAMES[locale]);
       expect(mustTid('composer_input').getAttribute('placeholder'), locale).toBe(dict.composerPlaceholder);
-      // 1번 홈 탭 문구도 함께 즉시 바뀐다
+      // 1번 홈 탭 문구와 참여자 요약·기본 호스트 닉네임도 함께 즉시 바뀐다
       await openHomeTab();
       expect(bodyText(), locale).toContain(dict.roomTitle);
       expect(bodyText(), locale).toContain(dict.timerLabel);
       expect(bodyText(), locale).toContain(dict.bgEdit);
       expect(mustTid('tab_home').textContent, locale).toBe(dict.tabHome);
       expect(mustTid('tab_chat').textContent, locale).toBe(dict.tabChat);
+      expect(mustTid('participant_summary').textContent, locale).toBe(
+        dict.participantSummary.replace('{n}', '2').replace('{limit}', '2'),
+      );
+      const myCard = mustTid('participant_me_avatar').closest('button');
+      expect(myCard?.getAttribute('aria-label'), locale).toBe(`${dict.roleHost} · ${dict.roleHost}`);
       await openChatTab();
     }
 
@@ -494,6 +499,51 @@ describe('DOM 통합 5 — 4개 언어 i18n 즉시 전환과 번역 토글', () 
     await openChatTab();
     expect(bodyText()).not.toContain('좋아! 주말 브런치 카페용 한 줄 문구 생성기');
     expect(bodyText()).toContain('Great! I brought a tiny headline generator idea');
+  });
+});
+
+describe('DOM 통합 5-1 — 기본 닉네임 언어 전환과 직접 수정 유지', () => {
+  it('초대 참여자의 기본 닉네임은 언어 전환을 따라 Guest/参加者/Invitado로 바뀐다', async () => {
+    const guestState = freshState();
+    guestState.members = guestState.members.map((m) =>
+      m.id === 'u_kiwi' ? { ...m, name: '참여자', isOwner: false } : m,
+    );
+    mount(guestState, 'ko');
+    await settle();
+    expect(mustTid('participant_me_avatar').closest('button')?.getAttribute('aria-label')).toBe(
+      '참여자 · 참여자',
+    );
+
+    clickTid('appbar_language');
+    await settle();
+    for (const locale of ['en', 'ja', 'es', 'ko'] as const) {
+      clickTid(`locale_${locale}`);
+      await settle();
+      const expected = DICTIONARIES[locale].roleGuest;
+      expect(
+        mustTid('participant_me_avatar').closest('button')?.getAttribute('aria-label'),
+        locale,
+      ).toBe(`${expected} · ${expected}`);
+    }
+  });
+
+  it('직접 수정한 닉네임은 언어를 바꿔도 그대로 유지된다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    clickTid('appbar_profile');
+    await settle();
+    typeInto(mustTid<HTMLInputElement>('nickname_input'), '키위');
+    clickTid('profile_save');
+    await settle();
+    await finishModalExit('profile_modal');
+
+    clickTid('appbar_language');
+    await settle();
+    clickTid('locale_en');
+    await settle();
+    expect(mustTid('participant_me_avatar').closest('button')?.getAttribute('aria-label')).toBe(
+      '키위 · Host',
+    );
   });
 });
 
@@ -588,14 +638,18 @@ describe('DOM 통합 7 — @멘션 자동완성·라우팅과 샌드박스 바�
     expect(tid('mention_panel')).not.toBeNull();
     expect(tid('mention_panel')!.textContent).toContain('@전체');
 
-    // '@키' → '김키위'·'키래'만 후보
-    typeInto(input, '@키');
-    const panel = mustTid('mention_panel');
-    expect(panel.textContent).toContain('@김키위');
-    expect(panel.textContent).toContain('@키래');
-    expect(panel.textContent).not.toContain('@피클');
+    // '@호' → 기본 닉네임 '호스트'만 후보
+    typeInto(input, '@호');
+    const hostPanel = mustTid('mention_panel');
+    expect(hostPanel.textContent).toContain('@호스트');
+    expect(hostPanel.textContent).not.toContain('@피클');
+    expect(hostPanel.textContent).not.toContain('@키래');
 
-    // 후보 클릭 → '@키래 ' 치환
+    // '@' 전체 후보에서 키래 클릭 → '@키래 ' 치환
+    typeInto(input, '@');
+    const panel = mustTid('mention_panel');
+    expect(panel.textContent).toContain('@호스트');
+    expect(panel.textContent).toContain('@키래');
     const kiraeChip = Array.from(panel.querySelectorAll('[role="button"]')).find((el) =>
       (el.textContent ?? '').includes('@키래'),
     );
@@ -620,9 +674,9 @@ describe('DOM 통합 7 — @멘션 자동완성·라우팅과 샌드박스 바�
     await settle();
     expect(bodyText()).toContain('응답 대상 없음');
 
-    // @전체 → 대화 AI 전원
+    // @전체 → AI 게스트 전원
     typeInto(mustTid<HTMLTextAreaElement>('composer_input'), '@전체 모여라');
-    expect(bodyText()).toContain('응답: 대화 AI 전원 · 자동 턴 최대 3턴');
+    expect(bodyText()).toContain('응답: AI 게스트 전원 · 자동 턴 최대 3턴');
     clickTid('composer_send');
     await settle();
     expect(bodyText()).toContain('응답 대상: 피클, 키래');

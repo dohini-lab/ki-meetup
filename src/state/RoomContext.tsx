@@ -5,6 +5,8 @@ import { MAX_AI_AUTO_TURNS, parseMentions, resolveResponders } from '../domain/m
 import { validateNickname } from '../domain/nickname';
 import { generateDemoReply, normalizeReplyLength } from '../domain/replyLength';
 import { useNow } from '../hooks/useNow';
+import { useI18n } from '../i18n';
+import { defaultNicknameFor, isDefaultNickname, localizedDefaultNickname } from '../i18n/locales';
 import {
   createDemoState,
   DEFAULT_ROOM_AGE_MS,
@@ -82,15 +84,19 @@ export type RoomAction =
   | { type: 'CONSUME_AI_TOKEN' }
   | { type: 'MARK_ARTIFACT_RUN'; artifactId: string }
   | { type: 'SAVE_ARTIFACT'; artifactId: string; resultJson?: string }
-  | { type: 'RESET_DEMO'; now: number; roomAgeMs?: number }
+  | { type: 'RESET_DEMO'; now: number; roomAgeMs?: number; locale?: Locale }
   // ---- 라이브(실시간 DB) 동기화 ----
   | { type: 'HYDRATE_LIVE'; room: Room; members: Member[]; messages: Message[]; meId: string }
   | { type: 'UPSERT_MESSAGE'; message: Message }
   | { type: 'SYNC_MEMBERS'; members: Member[] }
   | { type: 'SYNC_ROOM_ROW'; row: LiveRoomRow; code: string };
 
-export function initRoomState(nowMs: number = Date.now(), roomAgeMs: number = DEFAULT_ROOM_AGE_MS): RoomState {
-  const base = createDemoState(nowMs, roomAgeMs);
+export function initRoomState(
+  nowMs: number = Date.now(),
+  roomAgeMs: number = DEFAULT_ROOM_AGE_MS,
+  locale: Locale = 'ko',
+): RoomState {
+  const base = createDemoState(nowMs, roomAgeMs, locale);
   // 데모 메시지(msg_1…)와 새 메시지 id가 겹치지 않도록 기존 최대 번호에서 seq를 시작한다
   const maxExistingSeq = base.messages.reduce((max, message) => {
     const match = /^msg_(\d+)$/.exec(message.id);
@@ -186,8 +192,12 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
 
     case 'UPDATE_PROFILE': {
       if (action.memberId !== currentMeId(state)) return state;
-      if (action.patch.name !== undefined && !validateNickname(action.patch.name).valid) {
-        return state; // UI에서 이미 막지만 리듀서에서도 이중 검증
+      if (
+        action.patch.name !== undefined &&
+        !isDefaultNickname(action.patch.name) &&
+        !validateNickname(action.patch.name).valid
+      ) {
+        return state; // 기본 닉네임(언어별 호스트·참여자) 외에는 UI·리듀서 이중 검증
       }
       return {
         ...state,
@@ -270,7 +280,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
     }
 
     case 'RESET_DEMO': {
-      const fresh = initRoomState(action.now, action.roomAgeMs ?? DEFAULT_ROOM_AGE_MS);
+      const fresh = initRoomState(action.now, action.roomAgeMs ?? DEFAULT_ROOM_AGE_MS, action.locale);
       // 데모 중 바꾼 배경/폰트/번역/답변 길이/방 제목 설정은 유지
       return {
         ...fresh,
@@ -363,7 +373,12 @@ export function RoomProvider({
   children: React.ReactNode;
   initialState?: RoomState;
 }) {
-  const [state, dispatch] = useReducer(roomReducer, initialState, (init) => init ?? initRoomState());
+  const { locale } = useI18n();
+  const [state, dispatch] = useReducer(
+    roomReducer,
+    initialState,
+    (init) => init ?? initRoomState(Date.now(), DEFAULT_ROOM_AGE_MS, locale),
+  );
   const now = useNow(1000);
   const trial = useMemo(
     () => getTrialStatus(state.room.room_created_at, now),
@@ -374,8 +389,12 @@ export function RoomProvider({
   const liveRef = useRef<LiveRoomConnection | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const initialRoomRef = useRef(state.room);
-  const connectNameRef = useRef(state.members.find((m) => m.id === ME_ID)?.name ?? '김키위');
+  const connectNameRef = useRef(
+    state.members.find((m) => m.id === ME_ID)?.name ?? defaultNicknameFor(locale, true),
+  );
   const [, setLiveStatus] = useState<'idle' | 'connecting' | 'connected' | 'disconnected'>('idle');
   const meId = state.meId ?? ME_ID;
 
@@ -389,6 +408,7 @@ export function RoomProvider({
     if (isDemoModeRequested(search)) return;
     const code = resolveLiveRoomCode(search);
     let cancelled = false;
+    let pendingNameUpdate: string | null = null;
 
     connectLiveRoom({
       url: config.url,
@@ -399,10 +419,23 @@ export function RoomProvider({
         onSnapshot: (snap) => {
           if (cancelled) return;
           const fallback = initialRoomRef.current;
+          const mappedMembers = snap.members.map(mapLiveMember).map((m) => {
+            if (m.id !== snap.meMemberId) return m;
+            const localized = localizedDefaultNickname(
+              m.name,
+              localeRef.current,
+              Boolean(m.isOwner),
+            );
+            if (localized && localized !== m.name) {
+              pendingNameUpdate = localized;
+              return { ...m, name: localized };
+            }
+            return m;
+          });
           dispatch({
             type: 'HYDRATE_LIVE',
             room: mapLiveRoom(snap.room, fallback, code, fallback.replyLength),
-            members: snap.members.map(mapLiveMember),
+            members: mappedMembers,
             messages: snap.messages.map(mapLiveMessage),
             meId: snap.meMemberId,
           });
@@ -428,6 +461,7 @@ export function RoomProvider({
           return;
         }
         liveRef.current = conn;
+        if (pendingNameUpdate) void conn.updateDisplayName(pendingNameUpdate);
       })
       .catch(() => {
         // 오프라인·연결 실패: 기존 로컬 데모 상태로 안전하게 계속 동작한다.
@@ -440,6 +474,19 @@ export function RoomProvider({
       conn?.disconnect();
     };
   }, [initialState]);
+
+  // 기본 닉네임(호스트/참여자)만 상단 언어 전환에 맞춰 즉시 바뀌게 한다. 직접 수정한 닉네임은 유지한다.
+  const currentMe = state.members.find((m) => m.id === meId);
+  useEffect(() => {
+    if (!currentMe) return;
+    const nextName = localizedDefaultNickname(currentMe.name, locale, Boolean(currentMe.isOwner));
+    if (!nextName || nextName === currentMe.name) return;
+    connectNameRef.current = nextName;
+    dispatch({ type: 'UPDATE_PROFILE', memberId: currentMe.id, patch: { name: nextName } });
+    const conn = liveRef.current;
+    if (conn) void conn.updateDisplayName(nextName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale, currentMe?.id, currentMe?.name, currentMe?.isOwner]);
 
   const sendMessage = useCallback(
     (text: string, locale: Locale, emotion?: EmotionId, attachments?: MessageAttachment[]) => {

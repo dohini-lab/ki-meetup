@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { DICTIONARIES, ko, LOCALES, LOCALE_NAMES } from '../../i18n/locales';
+import {
+  DICTIONARIES,
+  ko,
+  LOCALES,
+  LOCALE_NAMES,
+  defaultNicknameFor,
+  isDefaultNickname,
+  localizedDefaultNickname,
+} from '../../i18n/locales';
 import { normalizeLocale, interpolate } from '../../i18n';
 
 describe('4개 언어 i18n (ko · en · ja · es)', () => {
@@ -62,9 +70,35 @@ describe('4개 언어 i18n (ko · en · ja · es)', () => {
     expect(interpolate('그대로')).toBe('그대로');
   });
 
+  it('역할별 기본 닉네임: 호스트와 참여자가 4개 언어에서 자연스럽게 구분된다', () => {
+    expect(defaultNicknameFor('ko', true)).toBe('호스트');
+    expect(defaultNicknameFor('en', true)).toBe('Host');
+    expect(defaultNicknameFor('ja', true)).toBe('ホスト');
+    expect(defaultNicknameFor('es', true)).toBe('Anfitrión');
+    expect(defaultNicknameFor('ko')).toBe('참여자');
+    expect(defaultNicknameFor('en')).toBe('Guest');
+    expect(defaultNicknameFor('ja')).toBe('参加者');
+    expect(defaultNicknameFor('es')).toBe('Invitado');
+    expect(ko.participantSummary.replace('{n}', '0').replace('{limit}', '2')).toBe(
+      '참여자 (사람) · AI 게스트 (0/2)',
+    );
+    expect(DICTIONARIES.en.participantSummary.replace('{n}', '0').replace('{limit}', '2')).toBe(
+      'Participants (Human) · AI Guests (0/2)',
+    );
+  });
+
+  it('기본 닉네임만 언어 전환 시 바뀌고, 직접 수정한 닉네임은 유지한다', () => {
+    expect(localizedDefaultNickname('호스트', 'en', true)).toBe('Host');
+    expect(localizedDefaultNickname('참여자', 'en')).toBe('Guest');
+    expect(localizedDefaultNickname('Guest 2', 'ja')).toBe('参加者 2');
+    expect(localizedDefaultNickname('김키위', 'en', true)).toBeNull();
+    expect(isDefaultNickname('Invitado')).toBe(true);
+    expect(isDefaultNickname('김키위')).toBe(false);
+  });
+
   it('확정 문안 키 확인: 요금·72시간·닉네임 안내', () => {
     expect(ko.specFreeBody).toContain('72시간');
-    expect(ko.specFreeBody).toContain('대화 AI 2명');
+    expect(ko.specFreeBody).toContain('AI 게스트 2명');
     expect(ko.specFreeBody).toContain('3명');
     expect(ko.bannerAiLimit).toContain('3명째');
     expect(ko.dialogueAiUsage).toContain('2명');

@@ -122,10 +122,10 @@ as $$
 declare
   v_name text;
 begin
-  select coalesce(nullif(p.nickname, ''), 'owner') into v_name
+  select coalesce(nullif(p.nickname, ''), '호스트') into v_name
     from public.profiles p where p.id = new.owner_id;
   insert into public.room_members (room_id, user_id, role, display_name, is_owner)
-  values (new.id, new.owner_id, 'human', coalesce(v_name, 'owner'), true)
+  values (new.id, new.owner_id, 'human', coalesce(v_name, '호스트'), true)
   on conflict do nothing;
   return new;
 end;
@@ -308,6 +308,9 @@ declare
   v_name text;
   v_base text;
   v_try int := 1;
+  v_is_new_room boolean := false;
+  v_existing_member_id uuid;
+  v_existing_name text;
 begin
   if v_uid is null then
     raise exception 'AUTH_REQUIRED' using errcode = 'P0001';
@@ -315,22 +318,38 @@ begin
   if p_code is null or p_code !~ '^[a-z0-9-]{2,40}$' then
     raise exception 'INVALID_ROOM_CODE' using errcode = 'P0001';
   end if;
-  v_name := left(coalesce(nullif(btrim(coalesce(p_nickname, '')), ''), 'guest'), 30);
+
+  select r.id into v_room_id from public.rooms r where r.share_code = p_code;
+  if v_room_id is null then
+    v_is_new_room := true;
+  else
+    select m.id, m.display_name into v_existing_member_id, v_existing_name
+      from public.room_members m
+      where m.room_id = v_room_id and m.user_id = v_uid and m.role = 'human'
+      limit 1;
+  end if;
+
+  -- 이미 방에 있으면 저장된 이름을 유지하고, 새 입장은 기본값을 방장='호스트' / 게스트='참여자'로 나눈다.
+  if v_existing_name is not null then
+    v_name := v_existing_name;
+  else
+    v_name := left(
+      coalesce(
+        nullif(trim(p_nickname), ''),
+        case when v_is_new_room then '호스트' else '참여자' end
+      ),
+      30
+    );
+  end if;
 
   insert into public.profiles (id, nickname) values (v_uid, v_name)
   on conflict (id) do update set nickname = excluded.nickname, updated_at = now();
 
-  select r.id into v_room_id from public.rooms r where r.share_code = p_code;
-  if v_room_id is null then
+  if v_is_new_room then
     insert into public.rooms (owner_id, title, share_code)
     values (v_uid, 'Ki-Meetup', p_code)
     returning id into v_room_id;
-  end if;
-
-  if not exists (
-    select 1 from public.room_members m
-    where m.room_id = v_room_id and m.user_id = v_uid and m.role = 'human'
-  ) then
+  elsif v_existing_member_id is null then
     -- 같은 표시 이름이 이미 있으면 '이름 2', '이름 3' 처럼 번호를 붙여 구분한다
     v_base := v_name;
     while exists (

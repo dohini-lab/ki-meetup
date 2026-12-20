@@ -130,7 +130,9 @@ export function SettingsModal({
             small
             tone="ghost"
             label={t('demoReset')}
-            onPress={() => dispatch({ type: 'RESET_DEMO', now: Date.now(), roomAgeMs: DEFAULT_ROOM_AGE_MS })}
+            onPress={() =>
+              dispatch({ type: 'RESET_DEMO', now: Date.now(), roomAgeMs: DEFAULT_ROOM_AGE_MS, locale })
+            }
             testID="demo_reset"
           />
         </View>

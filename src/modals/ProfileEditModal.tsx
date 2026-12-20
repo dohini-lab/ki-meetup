@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 import { Avatar } from '../components/Avatar';
+import { roleLabelKey } from '../components/roleHelpers';
 import { ModalSheet } from '../components/ModalSheet';
 import { AppButton, MutedText, SectionCard } from '../components/ui';
 import { AVATAR_CROP_ASPECT, AVATAR_RINGS, type AvatarRingId } from '../domain/avatar';
@@ -157,7 +158,7 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
               {nickname || '—'}
             </Text>
             <Text style={styles.previewMeta}>
-              {t('roleHuman')} · {t('owner')}
+              {t(roleLabelKey('human', me.isOwner))}
             </Text>
             <Text style={styles.previewHint} numberOfLines={2}>
               {t('avatarTapHint')}

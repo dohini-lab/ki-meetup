@@ -6,7 +6,7 @@
  */
 
 import type { Artifact, BackgroundSettings, Locale, Member, Message, Room } from './types';
-import type { TranslationKey } from '../i18n/locales';
+import { defaultNicknameFor, type TranslationKey } from '../i18n/locales';
 import { DEFAULT_REPLY_LENGTH } from './replyLength';
 
 export const DEMO_ROOM_ID = 'room_demo_kiwi';
@@ -132,7 +132,11 @@ export interface DemoState {
 /** 방 개설 시각 기본값: 지금부터 51시간 전 → 남은 무료 시간 21시간 */
 export const DEFAULT_ROOM_AGE_MS = 51 * 3600 * 1000;
 
-export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = DEFAULT_ROOM_AGE_MS): DemoState {
+export function createDemoState(
+  nowMs: number = Date.now(),
+  roomAgeMs: number = DEFAULT_ROOM_AGE_MS,
+  locale: Locale = 'ko',
+): DemoState {
   const now = nowMs;
   const ago = (minutes: number) => new Date(now - minutes * 60000).toISOString();
 
@@ -140,7 +144,7 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
     {
       id: ME_ID,
       kind: 'human',
-      name: '김키위',
+      name: defaultNicknameFor(locale, true),
       color: '#2F8F83',
       emotion: 'happy',
       isOwner: true,

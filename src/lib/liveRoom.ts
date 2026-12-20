@@ -9,6 +9,7 @@
  */
 
 import type { EmotionId, Locale, Member, Message, MessageAttachment, MessageTranslations, MemberRole, ReplyLength, Room, BackgroundSettings, FontId } from '../domain/types';
+import { isDefaultNickname } from '../i18n/locales';
 
 export interface LiveRoomRow {
   id: string;
@@ -243,6 +244,16 @@ interface JoinSharedRoomRpcResult {
   error: { message?: string } | null;
 }
 
+/**
+ * 입장 닉네임 정리 — 비어 있거나 아직 기본 닉네임(호스트·참여자/언어별 값)이면 빈 값을 보내
+ * RPC가 새 방이면 '호스트', 기존 방이면 '참여자'로 정하게 한다. 직접 바꾼 닉네임만 그대로 전달한다.
+ */
+export function resolveJoinNickname(nickname: string | null | undefined): string {
+  const trimmed = (nickname ?? '').trim();
+  if (!trimmed || isDefaultNickname(trimmed)) return '';
+  return trimmed.slice(0, 30);
+}
+
 export async function connectLiveRoom(opts: {
   url: string;
   anonKey: string;
@@ -273,7 +284,8 @@ export async function connectLiveRoom(opts: {
   const meUserId = session.user.id;
 
   // 2) 공유 방 입장 (없으면 생성). display_name 충돌 시 서버가 번호를 붙인다.
-  const rpcBuilder = client.rpc('join_shared_room', { p_code: code, p_nickname: nickname });
+  const joinNickname = resolveJoinNickname(nickname);
+  const rpcBuilder = client.rpc('join_shared_room', { p_code: code, p_nickname: joinNickname });
   const rpc = await withTimeout(
     Promise.resolve(rpcBuilder) as unknown as Promise<JoinSharedRoomRpcResult>,
     CONNECT_TIMEOUT_MS,

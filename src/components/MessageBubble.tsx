@@ -89,7 +89,7 @@ export function MessageBubble({
           </Text>
           {member ? (
             <Badge
-              label={t(roleLabelKey(member.kind))}
+              label={t(roleLabelKey(member.kind, member.isOwner))}
               bg={palette.bg}
               fg={palette.fg}
               style={styles.roleBadge}

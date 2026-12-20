@@ -9,7 +9,7 @@
 
 ## 실시간 라이브 방 (Supabase)
 - Supabase 프로젝트 `gjpkdhskhryvtmkncchc` 무료 프로젝트에 `supabase/schema.sql`(테이블 6종 · RLS · 트리거 · RPC · Realtime publication · Storage 버킷)을 적용하고 Edge Function `redeem-invite` · `ai-proxy`를 배포했다.
-- 앱은 켜지면 익명 로그인(`signInAnonymously`)으로 JWT 세션을 만들고, `?room=<code>`(기본 `kiwi-live`) 코드로 `join_shared_room` RPC에 들어간다. 방이 없으면 첫 입장자가 방을 만들고, 이후 입장자는 human 멤버로 합류한다.
+- 앱은 켜지면 익명 로그인(`signInAnonymously`)으로 JWT 세션을 만들고, `?room=<code>`(기본 `kiwi-live`) 코드로 `join_shared_room` RPC에 들어간다. 방이 없으면 첫 입장자가 방을 만들고(기본 역할·닉네임 **호스트/`Host`**), 이후 입장자는 human 게스트(**참여자/`Guest`**)로 합류한다. 초대된 대화 AI는 **AI 게스트/`AI Guest`**로 표기한다.
 - 메시지는 `messages` 테이블에 INSERT되고, `postgres_changes`(messages · room_members · rooms) 구독으로 다른 기기·브라우저에 실시간 반영된다. 새로고침해도 DB에서 다시 읽어 대화가 유지된다.
 - 클라이언트에는 공개 URL과 공개 **anon(publishable) 키**만 있다 (`src/lib/supabaseConfig.ts`의 공개 기본값, 필요 시 `EXPO_PUBLIC_*` 빌드 env로 덮어쓰기). 서버 전용 키는 Edge Function에만 있다.
 - 네트워크가 없거나 연결에 실패하면 기존 로컬 데모 상태로 안전하게 동작한다. 강제 데모는 `?demo=1`, 다른 방은 `?room=my-room`.
@@ -23,7 +23,7 @@ npm run web          # 웹 프리뷰 (Expo)
 npm run android      # Android (Expo Go / 개발 빌드)
 npm run ios          # iOS (macOS 필요)
 npm run typecheck    # tsc --noEmit
-npm test             # vitest run (닉네임 20pt · 72시간 · 대화 AI 2명(총 3명) · 멘션 · 번역 · i18n · 답변 길이 · 통합 시나리오)
+npm test             # vitest run (닉네임 20pt · 72시간 · AI 게스트 2명(총 3명) · 멘션 · 번역 · i18n · 답변 길이 · 통합 시나리오)
 npm run export:web   # 정적 웹 번들 (expo export --platform web → dist/)
 # 메모리 제약 컨테이너에서는 워커 수를 제한: npx expo export --platform web --max-workers 1
 ```
@@ -42,7 +42,7 @@ npm run export:web   # 정적 웹 번들 (expo export --platform web → dist/)
 | **합방 배경화면 편집** (기본 B 시안 + 사용자 사진 선택 + 기본 복원) + **SIL OFL 1.1 무료 폰트 5종 선택** | `src/modals/BackgroundEditModal.tsx`, `src/domain/fonts.ts`, `src/domain/fontAssets.ts`, `assets/fonts/*`, `assets/licenses/*`, `src/modals/LicenseModal.tsx` |
 | **URL 초대 링크 생성·입장 모달** (사람 링크 = 실제 라이브 URL `?room={shareCode}` + 외부 AI 일회성 토큰 URL + 입장 시뮬레이션) | `src/modals/InviteModal.tsx`, `src/domain/invite.ts` |
 | **`@멘션` 자동완성 · 6종 감정 칩 · IT 결과물 샌드박스 `바로 실행` 미리보기 카드** | `src/domain/mentions.ts`, `src/domain/emotions.ts`, `src/components/Composer.tsx`, `src/components/MessageBubble.tsx` (ArtifactCard), `src/modals/SandboxModal.tsx`, `src/components/SandboxFrame.web.tsx` / `SandboxFrame.tsx`, `src/modals/FileModal.tsx` |
-| **요금·72시간 카운팅 UI** (`room_created_at` 기준, 사람 1명 + 대화 AI 2명(총 3명)까지 무료 / 대화 AI 3명째부터 유료 안내, 도구 AI 인원 제외·별도 크레딧, 결제 미연결) | `src/domain/pricing.ts`, `src/components/PricingBanner.tsx`, `src/modals/PricingModal.tsx`, `src/modals/MembersModal.tsx` |
+| **요금·72시간 카운팅 UI** (`room_created_at` 기준, 사람 1명 + AI 게스트 2명(총 3명)까지 무료 / AI 게스트 3명째부터 유료 안내, 도구 AI 인원 제외·별도 크레딧, 결제 미연결) | `src/domain/pricing.ts`, `src/components/PricingBanner.tsx`, `src/modals/PricingModal.tsx`, `src/modals/MembersModal.tsx` |
 | **답변 길이 선택 (절약형 / 일반형)** — 입력창 상단 토글 + 설정에서 선택, 로컬 데모 응답을 선택한 길이로 생성, `ai-proxy` 응답 길이 지시문·`max_output_tokens` 분기(절약형 256 / 일반형 1200) | `src/domain/replyLength.ts`, `src/components/Composer.tsx`, `src/modals/SettingsModal.tsx`, `src/state/RoomContext.tsx`, `supabase/functions/ai-proxy/index.ts` |
 | **Supabase 실시간 연동** (익명 로그인 · 공유 라이브 방 `?room=` · Realtime `postgres_changes` · 새로고침 유지 · 오프라인 데모 fallback) | `src/lib/supabaseConfig.ts`, `src/lib/liveRoom.ts`, `src/state/RoomContext.tsx` (`HYDRATE_LIVE`·`UPSERT_MESSAGE`·`SYNC_MEMBERS`·`SYNC_ROOM_ROW`) |
 | **Supabase 설계/보안** (rooms·room_members·messages·artifacts·invites + RLS, anon key만 클라이언트, 서버 키는 Edge Function 전용) | `supabase/schema.sql`, `supabase/functions/ai-proxy/index.ts`, `supabase/functions/redeem-invite/index.ts`, `supabase/README.md`, `src/lib/supabaseConfig.ts` |

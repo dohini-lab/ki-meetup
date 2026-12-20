@@ -178,7 +178,7 @@ describe('2탭 분리 — 1번 🏠 Home / 2번 💬 Meetup', () => {
     expect(tid('room_title_edit')?.textContent).toContain('✏️');
     expect(tid('open_invite')).not.toBeNull();
     expect(tid('translate_switch_main')).not.toBeNull();
-    expect(bodyText()).toContain('참여자 · 6');
+    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
     expect(tid('participant_avatar_u_kiwi_default')).not.toBeNull();
 
     // 홈 탭에는 채팅 말풍선·입력창·IT 결과물 창이 렌더되지 않는다
@@ -208,7 +208,7 @@ describe('2탭 분리 — 1번 🏠 Home / 2번 💬 Meetup', () => {
     expect(tid('open_background_edit')).toBeNull();
     expect(bodyText()).not.toContain(DICTIONARIES.ko.timerLabel);
     expect(bodyText()).not.toContain(DICTIONARIES.ko.bgEdit);
-    expect(bodyText()).not.toContain('참여자 · 6');
+    expect(bodyText()).not.toContain('참여자 (사람) · AI 게스트 (2/2)');
     expect(tid('participant_avatar_u_kiwi')).toBeNull();
     expect(tid('translate_switch_main')).toBeNull();
 

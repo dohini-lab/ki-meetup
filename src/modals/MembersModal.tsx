@@ -101,7 +101,9 @@ export function MembersModal({
       ) : null}
 
       <SectionCard>
-        <Text style={styles.label}>{t('participants')} · {members.length}</Text>
+        <Text style={styles.label} testID="members_participant_summary">
+          {t('participantSummary', { n: capacity.current, limit: capacity.limit })}
+        </Text>
         <View style={{ gap: 8 }}>
           {members.map((m) => {
             const palette = roleColor[m.kind];
@@ -115,7 +117,7 @@ export function MembersModal({
                     {m.name}
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 5, flexWrap: 'wrap' }}>
-                    <Badge label={t(roleLabelKey(m.kind))} bg={palette.bg} fg={palette.fg} />
+                    <Badge label={t(roleLabelKey(m.kind, m.isOwner))} bg={palette.bg} fg={palette.fg} />
                     {m.external ? <Badge label={t('externalBadge')} bg={colors.goldSoft} fg={colors.gold} /> : null}
                     {m.kind === 'tool_ai' ? (
                       <Badge label={`${credit} ${t('creditsPerRun')}`} bg={colors.goldSoft} fg={colors.gold} />
