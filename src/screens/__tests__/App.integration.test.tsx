@@ -114,6 +114,18 @@ function clickTid(id: string): void {
   click(mustTid(id));
 }
 
+/** 2번 Meetup(채팅) 탭으로 전환 */
+async function openChatTab(): Promise<void> {
+  clickTid('tab_chat');
+  await settle();
+}
+
+/** 1번 홈 탭으로 전환 */
+async function openHomeTab(): Promise<void> {
+  clickTid('tab_home');
+  await settle();
+}
+
 /** RNW Switch는 바깥 View가 testID를 갖고 실제 체크박스 input은 그 안에 있다 */
 function toggleSwitch(id: string): void {
   const host = mustTid(id);
@@ -261,35 +273,45 @@ describe('DOM 통합 3 — 72시간 타이머와 읽기 전용 전환', () => {
     mount(freshState());
     await settle();
 
+    // 1번 홈 탭: 남은 무료 시간 표시
+    expect(tid('home_tab')).not.toBeNull();
+    expect(bodyText()).toMatch(/2[01]시간 \d+분 \d+초 남음/);
+
+    // 2번 Meetup(채팅) 탭: 입력창 사용 가능
+    await openChatTab();
     expect(tid('composer')).not.toBeNull();
     expect(tid('composer_readonly')).toBeNull();
-    expect(bodyText()).toMatch(/2[01]시간 \d+분 \d+초 남음/);
 
     clickTid('appbar_settings');
     await settle();
     expect(tid('settings_modal')).not.toBeNull();
 
-    // 만료: 입력창이 사라지고 읽기 전용 안내가 뜬다
+    // 만료: 채팅 탭 입력창이 사라지고 읽기 전용 안내로 바뀐다
     clickTid('demo_time_expired');
     await settle();
     expect(tid('composer')).toBeNull();
     expect(tid('composer_readonly')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.readOnlyPlaceholder);
+    // 홈 탭에는 만료 배너
+    await openHomeTab();
     expect(bodyText()).toContain(DICTIONARIES.ko.timerExpired);
     expect(bodyText()).toContain(DICTIONARIES.ko.readOnlyBanner);
-    expect(bodyText()).toContain(DICTIONARIES.ko.readOnlyPlaceholder);
 
     // 방금 개설: 72시간 남음 · 입력창 복귀
     clickTid('demo_time_start');
     await settle();
-    expect(tid('composer')).not.toBeNull();
-    expect(tid('composer_readonly')).toBeNull();
     expect(bodyText()).toMatch(/72시간 \d+분 \d+초 남음/);
     expect(bodyText()).not.toContain(DICTIONARIES.ko.timerExpired);
+    await openChatTab();
+    expect(tid('composer')).not.toBeNull();
+    expect(tid('composer_readonly')).toBeNull();
 
-    // 23시간 남음: 24시간 경고 배너
+    // 23시간 남음: 24시간 경고 배너 · 입력창 유지
     clickTid('demo_time_23h');
     await settle();
+    await openHomeTab();
     expect(bodyText()).toContain('무료 합방 시간이 23시간 남았어요');
+    await openChatTab();
     expect(tid('composer')).not.toBeNull();
   });
 });
@@ -406,7 +428,10 @@ describe('DOM 통합 5 — 4개 언어 i18n 즉시 전환과 번역 토글', () 
   it('설정에서 언어를 바꾸면 메인 UI·입력창 placeholder가 즉시 바뀌고, 번역 토글 ON이면 원문+번역을 함께 보여준다', async () => {
     mount(freshState(), 'ko');
     await settle();
+    // 1번 홈 탭: 방 제목 · 타이머 · 배경 편집
     expect(bodyText()).toContain(DICTIONARIES.ko.roomTitle);
+    // 2번 Meetup(채팅) 탭: 입력창 placeholder
+    await openChatTab();
     expect(mustTid('composer_input').getAttribute('placeholder')).toBe(DICTIONARIES.ko.composerPlaceholder);
 
     clickTid('appbar_language');
@@ -418,17 +443,22 @@ describe('DOM 통합 5 — 4개 언어 i18n 즉시 전환과 번역 토글', () 
       await settle();
       const dict = DICTIONARIES[locale];
       expect(bodyText(), locale).toContain(dict.settingsTitle);
-      expect(bodyText(), locale).toContain(dict.roomTitle);
-      expect(bodyText(), locale).toContain(dict.timerLabel);
-      expect(bodyText(), locale).toContain(dict.bgEdit);
       expect(bodyText(), locale).toContain(dict.replyLengthLabel);
       expect(bodyText(), locale).toContain(dict.replyLengthConcise);
       expect(mustTid('composer_reply_concise').textContent, locale).toContain(dict.replyLengthConcise);
       expect(bodyText(), locale).toContain(LOCALE_NAMES[locale]);
       expect(mustTid('composer_input').getAttribute('placeholder'), locale).toBe(dict.composerPlaceholder);
+      // 1번 홈 탭 문구도 함께 즉시 바뀐다
+      await openHomeTab();
+      expect(bodyText(), locale).toContain(dict.roomTitle);
+      expect(bodyText(), locale).toContain(dict.timerLabel);
+      expect(bodyText(), locale).toContain(dict.bgEdit);
+      expect(mustTid('tab_home').textContent, locale).toBe(dict.tabHome);
+      expect(mustTid('tab_chat').textContent, locale).toBe(dict.tabChat);
+      await openChatTab();
     }
 
-    // 설정 닫고 번역 토글 ON (기본 OFF)
+    // 설정 닫고 번역 토글 ON (기본 OFF) — 스위치는 1번 홈 탭에, 메시지는 2번 Meetup 탭에 있다
     clickTid('modal_close');
     await settle();
     await finishModalExit('settings_modal');
@@ -436,15 +466,19 @@ describe('DOM 통합 5 — 4개 언어 i18n 즉시 전환과 번역 토글', () 
     expect(bodyText()).toContain('Great! I brought a tiny headline generator idea');
     expect(bodyText()).not.toContain('좋아! 주말 브런치 카페용 한 줄 문구 생성기');
 
+    await openHomeTab();
     toggleSwitch('translate_switch_main');
     await settle();
+    await openChatTab();
     expect(bodyText()).toContain('좋아! 주말 브런치 카페용 한 줄 문구 생성기');
     expect(bodyText()).toContain('저는 일본어 자기소개 카드를 제안해요');
     expect(bodyText()).toContain(DICTIONARIES.ko.translateBadge);
 
     // 다시 OFF
+    await openHomeTab();
     toggleSwitch('translate_switch_main');
     await settle();
+    await openChatTab();
     expect(bodyText()).not.toContain('좋아! 주말 브런치 카페용 한 줄 문구 생성기');
     expect(bodyText()).toContain('Great! I brought a tiny headline generator idea');
   });
@@ -532,6 +566,7 @@ describe('DOM 통합 7 — @멘션 자동완성·라우팅과 샌드박스 바�
   it('@ 자동완성으로 멘션을 넣고, 지목 대상·도구 AI 실행 안내가 미리보기와 메시지에 반영된다', async () => {
     mount(freshState(), 'ko');
     await settle();
+    await openChatTab();
 
     const input = mustTid<HTMLTextAreaElement>('composer_input');
 
@@ -583,6 +618,7 @@ describe('DOM 통합 7 — @멘션 자동완성·라우팅과 샌드박스 바�
   it('바로 실행: 격리 iframe(sandbox=allow-scripts)에서 열리고, 허용된 브릿지 메시지만 반영되며 재실행 횟수·저장 로그가 유지된다', async () => {
     mount(freshState(), 'ko');
     await settle();
+    await openChatTab();
 
     clickTid('run_art_wash_timer');
     await settle();
@@ -670,6 +706,7 @@ describe('DOM 통합 8 — 답변 길이 선택 (절약형 / 일반형)', () => 
   it('입력창 상단 토글과 설정에서 길이를 고르면 로컬 데모 응답이 그 길이로 생성된다', async () => {
     mount(freshState(), 'ko');
     await settle();
+    await openChatTab();
 
     // 기본은 일반형
     expect(tid('composer_reply_length')).not.toBeNull();

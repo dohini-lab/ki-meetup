@@ -25,6 +25,7 @@ npm run export:web   # 정적 웹 번들 (expo export --platform web → dist/)
 | 스펙 | 구현 위치 |
 |---|---|
 | **B 시안 방송형 합방 UI** — `Ki-Meetup · LIVE` 상단 배지, 사람+AI 프로필 구분, 텍스트 레이어 분리형 배경 | `src/components/BroadcastStage.tsx` (글자 없는 B 베이스 `assets/backgrounds/collab-bg-b-base.png` + 제목·자막 텍스트 레이어 분리 합성), `src/components/ParticipantStrip.tsx`, `src/components/MessageBubble.tsx` |
+| **2탭 분리 (1번 🏠 Home · 2번 💬 Meetup)** — 상단 앱바 아래 탭 바. Home 탭: 방송 스테이지·배경/폰트·무료 체험 타이머·방 제목/초대·실시간 번역 스위치·참여자 스트립(채팅 없음). Meetup 탭: 상단 고정 공유 IT 결과물 창(`바로 실행`, 접기/펼치기) + 메시지 스크롤 영역·하단 입력창으로 이루어진 독립 채팅창(스테이지·타이머·참여자 없음) | `src/screens/MainScreen.tsx` (`MainTab`, `tab_home`/`tab_chat`, `artifact_window`), `src/i18n/locales.ts` (`tabHome`·`tabChat`·`goToChat`·`artifactWindow*`) |
 | **방 제목 편집** — 기본 방 제목 `Ki-Meetup`, 메인 화면 방 제목 옆 ✏️ 버튼으로 바로 수정·저장 (1~80자·빈 제목 차단, 데모 초기화 시 유지) | `src/screens/MainScreen.tsx`, `src/state/RoomContext.tsx` (`SET_ROOM_TITLE`), `src/domain/mockData.ts`, `src/i18n/locales.ts` |
 | **4개 언어 i18n** (ko·en·ja·es 즉시 전환) + **실시간 번역 토글 UI** | `src/i18n/locales.ts`, `src/i18n/index.tsx`, `src/domain/translation.ts`, `src/components/MessageBubble.tsx` (토글 OFF 기본, ON이면 원문+번역 동시 표시·캐시·없으면 원문만) |
 | **닉네임 가중치 20포인트 검증기** (한글 2pt·영문/숫자 1pt·최소 2pt·실시간 잔여 포인트) + **프로필 편집** (닉네임·아바타 프로필 설정) | `src/domain/nickname.ts`, `src/modals/ProfileEditModal.tsx` |

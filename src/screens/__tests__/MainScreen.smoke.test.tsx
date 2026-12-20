@@ -18,32 +18,46 @@ vi.mock('expo-clipboard', () => ({
 import { I18nProvider } from '../../i18n';
 import { DICTIONARIES } from '../../i18n/locales';
 import { initRoomState, roomReducer, RoomProvider } from '../../state/RoomContext';
-import { MainScreen } from '../MainScreen';
+import { MainScreen, type MainTab } from '../MainScreen';
 
 const NOW = Date.now();
 
-function renderMain(options: { locale?: 'ko' | 'en' | 'ja' | 'es'; state?: ReturnType<typeof initRoomState> } = {}) {
+function renderMain(
+  options: { locale?: 'ko' | 'en' | 'ja' | 'es'; state?: ReturnType<typeof initRoomState>; tab?: MainTab } = {},
+) {
   const state = options.state ?? initRoomState(NOW, 51 * 3600 * 1000);
   return renderToStaticMarkup(
     <I18nProvider initialLocale={options.locale ?? 'ko'}>
       <RoomProvider initialState={state}>
-        <MainScreen />
+        <MainScreen initialTab={options.tab ?? 'home'} />
       </RoomProvider>
     </I18nProvider>,
   );
 }
 
-describe('MainScreen 스모크 렌더 (react-native-web SSR)', () => {
-  it('한국어 기본 화면: B 시안·요금 타이머·참여자·메시지·결과물 카드·입력창이 모두 렌더된다', () => {
+describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', () => {
+  it('1번 홈 탭(기본): 방송 스테이지·요금 타이머·방 제목·번역·참여자 스트립만 렌더되고 채팅 말풍선/입력창은 없다', () => {
     const html = renderMain({ locale: 'ko' });
-    // 상단 앱바 · B 시안 표기
+    // 상단 앱바 · 2탭 바
     expect(html).toContain('Ki-Meetup');
     expect(html).toContain('LIVE');
+    expect(html).toContain(DICTIONARIES.ko.tabHome);
+    expect(html).toContain(DICTIONARIES.ko.tabChat);
+    expect(html).toContain('data-testid="tab_home"');
+    expect(html).toContain('data-testid="tab_chat"');
+    // 홈 탭 콘텐츠
+    expect(html).toContain('data-testid="home_tab"');
+    expect(html).toContain('data-testid="broadcast_stage"');
+    expect(html).toContain(DICTIONARIES.ko.bgEdit);
+    expect(html).toContain(DICTIONARIES.ko.fontLabelShort);
     // 요금·72시간 카운팅
     expect(html).toContain(DICTIONARIES.ko.timerLabel);
     expect(html).toMatch(/2[01]시간 \d+분 \d+초 남음/);
     expect(html).toContain(DICTIONARIES.ko.dialogueAiUsage.replace('{n}', '3'));
     expect(html).toMatch(/무료 합방 시간이 2[01]시간 남았어요/);
+    // 방 제목 · 초대
+    expect(html).toContain('data-testid="room_title_text"');
+    expect(html).toContain(DICTIONARIES.ko.invite);
     // 참여자: 사람 2 + 대화 AI 3 + 도구 AI 2
     for (const name of ['김키위', '민지', '피클', '뮤즈', '키래', '클링', '힉스필드']) {
       expect(html).toContain(name);
@@ -51,21 +65,54 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR)', () => {
     expect(html).toContain(DICTIONARIES.ko.roleHuman);
     expect(html).toContain(DICTIONARIES.ko.roleDialogueAi);
     expect(html).toContain(DICTIONARIES.ko.roleToolAi);
-    // 메시지 · 결과물 카드(바로 실행)
+    // 번역 토글
+    expect(html).toContain(DICTIONARIES.ko.translateToggle);
+    expect(html).toContain('data-testid="translate_switch_main"');
+    // 채팅 탭으로 이동 버튼
+    expect(html).toContain('data-testid="home_go_chat"');
+    // 홈 탭에는 채팅 말풍선·입력창·IT 결과물 창이 없어야 한다
+    expect(html).not.toContain('data-testid="chat_tab"');
+    expect(html).not.toContain('data-testid="composer"');
+    expect(html).not.toContain('data-testid="composer_input"');
+    expect(html).not.toContain('data-testid="artifact_window"');
+    expect(html).not.toContain('20초 손세정 타이머');
+    expect(html).not.toContain(DICTIONARIES.ko.runNow);
+    expect(html).not.toContain(DICTIONARIES.ko.composerPlaceholder);
+  });
+
+  it('2번 Meetup(채팅) 탭: 상단 고정 IT 결과물 창(바로 실행) + 독립 채팅창(메시지·입력창)만 렌더되고 홈 요소는 없다', () => {
+    const html = renderMain({ locale: 'ko', tab: 'chat' });
+    expect(html).toContain('data-testid="chat_tab"');
+    // 상단 IT 결과물 창
+    expect(html).toContain('data-testid="artifact_window"');
+    expect(html).toContain(DICTIONARIES.ko.artifactWindowTitle);
     expect(html).toContain('20초 손세정 타이머');
+    expect(html).toContain('data-testid="artifact_window_run"');
+    // 독립 채팅창: 메시지 리스트 · 말풍선 · 결과물 카드 · 입력창
+    expect(html).toContain('data-testid="chat_message_list"');
+    expect(html).toContain('data-testid="chat_composer_dock"');
+    expect(html).toContain('data-testid="composer"');
     expect(html).toContain(DICTIONARIES.ko.runNow);
     expect(html).toContain(DICTIONARIES.ko.openFile);
     expect(html).toContain(DICTIONARIES.ko.requestChanges);
-    // 입력창 · 감정 칩 6종 · 번역 토글
-    expect(html).toContain(DICTIONARIES.ko.translateToggle);
+    expect(html).toContain('Great! I brought a tiny headline generator idea');
     for (const key of ['emotion_happy', 'emotion_thinking', 'emotion_fire', 'emotion_laugh', 'emotion_touched', 'emotion_sleepy'] as const) {
       expect(html).toContain(DICTIONARIES.ko[key]);
     }
     expect(html).toContain(DICTIONARIES.ko.composerPlaceholder);
+    // 채팅 탭에는 방송 스테이지·배경/폰트·타이머·참여자 스트립이 없어야 한다
+    expect(html).not.toContain('data-testid="home_tab"');
+    expect(html).not.toContain('data-testid="broadcast_stage"');
+    expect(html).not.toContain(DICTIONARIES.ko.bgEdit);
+    expect(html).not.toContain(DICTIONARIES.ko.timerLabel);
+    expect(html).not.toContain(DICTIONARIES.ko.translateCaption);
+    expect(html).not.toContain('data-testid="translate_switch_main"');
+    expect(html).not.toContain(DICTIONARIES.ko.roleToolAi);
+    expect(html).not.toContain('힉스필드');
   });
 
   it('번역 토글 OFF(기본)에서는 다른 언어 메시지의 번역 레이어가 보이지 않는다', () => {
-    const html = renderMain({ locale: 'ko' });
+    const html = renderMain({ locale: 'ko', tab: 'chat' });
     // msg_2(영어 원문)의 한국어 번역은 토글 OFF라 숨어 있어야 한다
     expect(html).toContain('Great! I brought a tiny headline generator idea');
     expect(html).not.toContain('좋아! 주말 브런치 카페용 한 줄 문구 생성기');
@@ -74,7 +121,7 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR)', () => {
   it('번역 토글 ON이면 원문과 번역을 함께 보여준다', () => {
     const base = initRoomState(NOW, 51 * 3600 * 1000);
     const state = roomReducer(base, { type: 'SET_TRANSLATE', enabled: true });
-    const html = renderMain({ locale: 'ko', state });
+    const html = renderMain({ locale: 'ko', state, tab: 'chat' });
     expect(html).toContain('Great! I brought a tiny headline generator idea');
     expect(html).toContain('좋아! 주말 브런치 카페용 한 줄 문구 생성기');
     expect(html).toContain('私は日本語の自己紹介カードを提案します');
@@ -82,22 +129,33 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR)', () => {
     expect(html).toContain(DICTIONARIES.ko.translateBadge);
   });
 
-  it('72시간 만료 상태에서는 읽기 전용 배너가 뜨고 입력창 대신 잠금 안내가 보인다', () => {
+  it('72시간 만료 상태에서는 홈 탭에 읽기 전용 배너가 뜨고, 채팅 탭에는 입력창 대신 잠금 안내가 보인다', () => {
     const state = initRoomState(NOW, 73 * 3600 * 1000);
-    const html = renderMain({ locale: 'ko', state });
-    expect(html).toContain(DICTIONARIES.ko.timerExpired);
-    expect(html).toContain(DICTIONARIES.ko.readOnlyPlaceholder);
-    expect(html).toContain('data-testid="composer_readonly"');
-    expect(html).not.toContain('data-testid="composer"');
+    const home = renderMain({ locale: 'ko', state });
+    expect(home).toContain(DICTIONARIES.ko.timerExpired);
+    expect(home).toContain(DICTIONARIES.ko.readOnlyBanner);
+    const chat = renderMain({ locale: 'ko', state, tab: 'chat' });
+    expect(chat).toContain(DICTIONARIES.ko.readOnlyPlaceholder);
+    expect(chat).toContain('data-testid="composer_readonly"');
+    expect(chat).not.toContain('data-testid="composer"');
   });
 
-  it('4개 언어로 UI 문자열이 즉시 바뀐다 (ko/en/ja/es)', () => {
+  it('4개 언어로 UI 문자열이 즉시 바뀐다 (ko/en/ja/es) — 탭 라벨은 전 언어 공통 🏠 Home · 💬 Meetup', () => {
+    for (const locale of ['ko', 'en', 'ja', 'es'] as const) {
+      expect(DICTIONARIES[locale].tabHome).toBe('🏠 Home');
+      expect(DICTIONARIES[locale].tabChat).toBe('💬 Meetup');
+    }
     for (const locale of ['en', 'ja', 'es'] as const) {
-      const html = renderMain({ locale });
-      expect(html).toContain(DICTIONARIES[locale].timerLabel);
-      expect(html).toContain(DICTIONARIES[locale].bgEdit);
-      expect(html).toContain(DICTIONARIES[locale].runNow);
-      expect(html).toContain(DICTIONARIES[locale].roomTitle);
+      const home = renderMain({ locale });
+      expect(home).toContain(DICTIONARIES[locale].tabHome);
+      expect(home).toContain(DICTIONARIES[locale].tabChat);
+      expect(home).toContain(DICTIONARIES[locale].timerLabel);
+      expect(home).toContain(DICTIONARIES[locale].bgEdit);
+      expect(home).toContain(DICTIONARIES[locale].roomTitle);
+      const chat = renderMain({ locale, tab: 'chat' });
+      expect(chat).toContain(DICTIONARIES[locale].runNow);
+      expect(chat).toContain(DICTIONARIES[locale].artifactWindowTitle);
+      expect(chat).toContain(DICTIONARIES[locale].roomTitle);
     }
   });
 });

@@ -1,0 +1,372 @@
+// @vitest-environment happy-dom
+/**
+ * 2탭 분리 DOM 통합 테스트 (1번 🏠 Home · 2번 💬 Meetup)
+ *  - 상단 앱바 바로 아래 2탭 바, 탭 전환 시 선택 상태(aria-selected) 변경
+ *  - 1번 Home 탭: 방송 스테이지·배경/폰트·타이머·방 제목/초대·번역 스위치·참여자 스트립만 노출
+ *    (채팅 말풍선·입력창·IT 결과물 창은 렌더되지 않는다)
+ *  - 2번 Meetup 탭: 상단 고정 IT 결과물 창(가장 최근 결과물 + 바로 실행) 아래 독립 채팅창
+ *    (메시지 리스트 스크롤 영역 + 하단 Composer)만 노출 (스테이지·배경/폰트·타이머·참여자 없음)
+ *  - IT 결과물 창은 메시지 스크롤 영역 바깥(고정)에 있고 DOM 순서상 맨 위에 온다
+ *  - 접기/펼치기, 바로 실행 → 샌드박스 모달, 홈의 「채팅창으로 이동」 버튼
+ */
+import React from 'react';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const { imagePickerMock, clipboardMock } = vi.hoisted(() => ({
+  imagePickerMock: vi.fn(async () => ({ canceled: true }) as {
+    canceled: boolean;
+    assets?: { uri: string }[];
+  }),
+  clipboardMock: vi.fn(async () => true),
+}));
+
+vi.mock('../../domain/fontAssets', () => ({
+  FONT_LOAD_MAP: {},
+  FONT_ASSETS: { noto: 1, pretendard: 1, nanum: 1, jua: 1, montserrat: 1 },
+  BACKGROUND_BASE: { uri: 'data:image/png;base64,iVBORw0KGgo=' },
+}));
+vi.mock('expo-image-picker', () => ({ launchImageLibraryAsync: imagePickerMock }));
+vi.mock('expo-clipboard', () => ({ setStringAsync: clipboardMock }));
+
+import { DICTIONARIES } from '../../i18n/locales';
+import { I18nProvider } from '../../i18n';
+import type { Locale } from '../../domain/types';
+import { initRoomState, RoomProvider, type RoomState } from '../../state/RoomContext';
+import { MainScreen } from '../MainScreen';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+
+function freshState(): RoomState {
+  return initRoomState(Date.now(), 51 * 3600 * 1000);
+}
+
+/** 결과물·메시지가 하나도 없는 갓 개설한 방 */
+function emptyArtifactState(): RoomState {
+  const base = initRoomState(Date.now(), 51 * 3600 * 1000);
+  return {
+    ...base,
+    artifacts: {},
+    messages: base.messages.map((m) => (m.artifactId ? { ...m, artifactId: undefined } : m)),
+  };
+}
+
+function mount(initialState: RoomState, locale: Locale = 'ko'): void {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      <I18nProvider initialLocale={locale}>
+        <RoomProvider initialState={initialState}>
+          <MainScreen />
+        </RoomProvider>
+      </I18nProvider>,
+    );
+  });
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+afterEach(() => {
+  if (root) act(() => root!.unmount());
+  root = null;
+  container?.remove();
+  container = null;
+  document.body.innerHTML = '';
+  imagePickerMock.mockReset();
+  imagePickerMock.mockImplementation(async () => ({ canceled: true }));
+});
+
+function tid<T extends HTMLElement = HTMLElement>(id: string): T | null {
+  return document.querySelector(`[data-testid="${id}"]`) as T | null;
+}
+
+function mustTid<T extends HTMLElement = HTMLElement>(id: string): T {
+  const el = tid<T>(id);
+  if (!el) throw new Error(`testID를 찾을 수 없음: ${id}`);
+  return el;
+}
+
+function clickTid(id: string): void {
+  const el = mustTid(id);
+  act(() => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+}
+
+function bodyText(): string {
+  return document.body.textContent ?? '';
+}
+
+async function finishModalExit(testId: string): Promise<void> {
+  const modal = tid(testId);
+  if (modal) {
+    let node: HTMLElement | null = modal;
+    while (node) {
+      act(() => {
+        node!.dispatchEvent(new Event('animationend', { bubbles: true }));
+      });
+      node = node.parentElement;
+    }
+  }
+  await settle();
+}
+
+function selectedTab(): string | null {
+  for (const id of ['tab_home', 'tab_chat']) {
+    const el = mustTid(id);
+    if (el.getAttribute('aria-selected') === 'true') return id;
+  }
+  return null;
+}
+
+describe('2탭 분리 — 1번 🏠 Home / 2번 💬 Meetup', () => {
+  it('기본은 1번 Home 탭: 탭 바가 앱바 바로 아래 있고, 홈 요소만 렌더되며 채팅 요소는 없다', async () => {
+    mount(freshState());
+    await settle();
+
+    // 탭 바: 4개 언어 공통 영문 표기 🏠 Home · 💬 Meetup
+    expect(mustTid('tab_home').textContent).toBe('🏠 Home');
+    expect(mustTid('tab_chat').textContent).toBe('💬 Meetup');
+    expect(selectedTab()).toBe('tab_home');
+    expect(mustTid('tab_home').getAttribute('role')).toBe('tab');
+    expect(mustTid('tab_chat').getAttribute('role')).toBe('tab');
+
+    // 탭 바는 앱바(설정·아바타) 다음, 콘텐츠(홈 탭) 이전에 위치
+    const appBarSettings = mustTid('appbar_settings');
+    const tabBar = mustTid('tab_home').parentElement!.parentElement!;
+    const homeTab = mustTid('home_tab');
+    expect(appBarSettings.compareDocumentPosition(tabBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tabBar.compareDocumentPosition(homeTab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // 홈 탭 노출 요소
+    expect(tid('broadcast_stage')).not.toBeNull();
+    expect(tid('open_background_edit')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.bgEdit);
+    expect(bodyText()).toContain(DICTIONARIES.ko.fontLabelShort);
+    expect(bodyText()).toContain(DICTIONARIES.ko.timerLabel);
+    expect(tid('room_title_text')?.textContent).toBe('Ki-Meetup');
+    expect(tid('room_title_edit')?.textContent).toContain('✏️');
+    expect(tid('open_invite')).not.toBeNull();
+    expect(tid('translate_switch_main')).not.toBeNull();
+    expect(bodyText()).toContain('참여자 · 7');
+    expect(tid('participant_avatar_u_kiwi_default')).not.toBeNull();
+
+    // 홈 탭에는 채팅 말풍선·입력창·IT 결과물 창이 렌더되지 않는다
+    expect(tid('chat_tab')).toBeNull();
+    expect(tid('composer')).toBeNull();
+    expect(tid('composer_input')).toBeNull();
+    expect(tid('artifact_window')).toBeNull();
+    expect(tid('chat_message_list')).toBeNull();
+    expect(tid('message_avatar')).toBeNull();
+    expect(bodyText()).not.toContain('20초 손세정 타이머');
+    expect(bodyText()).not.toContain('Great! I brought a tiny headline generator idea');
+  });
+
+  it('2번 Meetup 탭으로 전환하면 IT 결과물 창 + 독립 채팅창만 남고, 홈 요소는 사라진다', async () => {
+    mount(freshState());
+    await settle();
+
+    clickTid('tab_chat');
+    await settle();
+
+    expect(selectedTab()).toBe('tab_chat');
+    expect(tid('home_tab')).toBeNull();
+    expect(tid('chat_tab')).not.toBeNull();
+
+    // 홈 요소 미노출
+    expect(tid('broadcast_stage')).toBeNull();
+    expect(tid('open_background_edit')).toBeNull();
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.timerLabel);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.bgEdit);
+    expect(bodyText()).not.toContain('참여자 · 7');
+    expect(tid('participant_avatar_u_kiwi')).toBeNull();
+    expect(tid('translate_switch_main')).toBeNull();
+
+    // 상단 IT 결과물 창 + 독립 채팅창
+    expect(tid('artifact_window')).not.toBeNull();
+    expect(tid('chat_message_list')).not.toBeNull();
+    expect(tid('composer')).not.toBeNull();
+    expect(tid('composer_input')).not.toBeNull();
+    expect(bodyText()).toContain('Great! I brought a tiny headline generator idea');
+
+    // 다시 1번 Home으로 돌아오면 채팅 요소가 사라진다
+    clickTid('tab_home');
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+    expect(tid('chat_tab')).toBeNull();
+    expect(tid('composer')).toBeNull();
+    expect(tid('broadcast_stage')).not.toBeNull();
+  });
+
+  it('IT 결과물 창은 채팅 탭 맨 위에 고정되고(스크롤 영역 바깥) 가장 최근 결과물의 「바로 실행」을 제공한다', async () => {
+    mount(freshState());
+    await settle();
+    clickTid('tab_chat');
+    await settle();
+
+    const chatTab = mustTid('chat_tab');
+    const windowEl = mustTid('artifact_window');
+    const messageList = mustTid('chat_message_list');
+    const composerDock = mustTid('chat_composer_dock');
+
+    // 고정 배치: 채팅 탭 바로 아래, 메시지 스크롤 영역 바깥에 있다
+    expect(windowEl.parentElement?.parentElement?.parentElement).toBe(chatTab);
+    expect(messageList.contains(windowEl)).toBe(false);
+    expect(composerDock.contains(windowEl)).toBe(false);
+    // DOM 순서: IT 결과물 창 → 메시지 리스트 → 하단 입력창
+    expect(windowEl.compareDocumentPosition(messageList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(messageList.compareDocumentPosition(composerDock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 메시지 리스트 안에 말풍선과 결과물 카드가 있다
+    expect(messageList.contains(tid('message_avatar'))).toBe(true);
+    expect(messageList.contains(tid('artifact_art_wash_timer'))).toBe(true);
+
+    // 가장 최근 결과물 정보 + 바로 실행 버튼
+    expect(mustTid('artifact_window_title').textContent).toBe('20초 손세정 타이머');
+    expect(mustTid('artifact_window_run').textContent).toContain(DICTIONARIES.ko.runNow);
+    expect(bodyText()).toContain(DICTIONARIES.ko.artifactWindowTitle);
+    expect(bodyText()).toContain(DICTIONARIES.ko.artifactBadge);
+    expect(mustTid('artifact_window').textContent).toContain('키래');
+    expect(mustTid('artifact_window').textContent).toMatch(/▶\s*0/);
+
+    // 바로 실행 → 샌드박스 모달이 열리고 실행 횟수가 늘어난다
+    clickTid('artifact_window_run');
+    await settle();
+    expect(tid('sandbox_modal')).not.toBeNull();
+    expect(mustTid('artifact_window').textContent).toMatch(/▶\s*1/);
+
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('sandbox_modal');
+    expect(tid('sandbox_modal')).toBeNull();
+
+    // 접기/펼치기: 접어도 제목·바로 실행은 남고, 펼치면 파일 열기가 다시 보인다
+    expect(tid('artifact_window_open_file')).not.toBeNull();
+    clickTid('artifact_window_toggle');
+    await settle();
+    expect(tid('artifact_window_open_file')).toBeNull();
+    expect(mustTid('artifact_window_title').textContent).toBe('20초 손세정 타이머');
+    expect(tid('artifact_window_run')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.artifactWindowExpand);
+
+    clickTid('artifact_window_toggle');
+    await settle();
+    expect(tid('artifact_window_open_file')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.artifactWindowCollapse);
+  });
+
+  it('가장 최근 메시지에 첨부된 결과물을 상단 창에 보여준다 (여러 개일 때 최신 우선)', async () => {
+    const base = freshState();
+    const newer = {
+      ...base.artifacts.art_wash_timer!,
+      id: 'art_headline',
+      title: '브런치 한 줄 문구 생성기',
+      createdAt: new Date(Date.parse(base.artifacts.art_wash_timer!.createdAt) + 60000).toISOString(),
+    };
+    const state: RoomState = {
+      ...base,
+      artifacts: { ...base.artifacts, art_headline: newer },
+      messages: [
+        ...base.messages,
+        {
+          id: 'msg_newer',
+          roomId: base.room.id,
+          memberId: 'ai_muse',
+          body: '브런치 카페용 한 줄 문구 생성기를 공유했어요.',
+          originalLang: 'en',
+          artifactId: 'art_headline',
+          createdAt: newer.createdAt,
+        },
+      ],
+    };
+    mount(state);
+    await settle();
+    clickTid('tab_chat');
+    await settle();
+
+    expect(mustTid('artifact_window_title').textContent).toBe('브런치 한 줄 문구 생성기');
+    // 첫 번째 결과물은 메시지 말풍선 카드로 여전히 남아 있다
+    expect(tid('artifact_art_wash_timer')).not.toBeNull();
+  });
+
+  it('공유된 IT 결과물이 없으면 상단 창에 빈 안내를 보여주고 바로 실행 버튼은 없다', async () => {
+    mount(emptyArtifactState());
+    await settle();
+    clickTid('tab_chat');
+    await settle();
+
+    expect(tid('artifact_window')).not.toBeNull();
+    expect(mustTid('artifact_window').textContent).toContain(DICTIONARIES.ko.artifactWindowEmpty);
+    expect(tid('artifact_window_run')).toBeNull();
+    expect(tid('artifact_window_toggle')).toBeNull();
+    // 채팅창은 그대로 동작한다
+    expect(tid('composer')).not.toBeNull();
+  });
+
+  it('홈 탭 하단 「채팅창으로 이동」 버튼으로도 2번 Meetup 탭에 진입한다', async () => {
+    mount(freshState());
+    await settle();
+
+    expect(mustTid('home_go_chat').textContent).toContain('Meetup');
+    clickTid('home_go_chat');
+    await settle();
+    expect(selectedTab()).toBe('tab_chat');
+    expect(tid('chat_tab')).not.toBeNull();
+    expect(tid('artifact_window_run')).not.toBeNull();
+  });
+
+  it('채팅 탭에서 메시지를 보내면 말풍선이 추가되고 입력창이 비워진다 (탭 전환과 무관하게 대화 상태 유지)', async () => {
+    mount(freshState());
+    await settle();
+    clickTid('tab_chat');
+    await settle();
+
+    const input = mustTid<HTMLTextAreaElement>('composer_input');
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      setter?.call(input, '@키래 안녕');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    clickTid('composer_send');
+    await settle();
+    expect(tid('chat_message_list')?.textContent).toContain('@키래 안녕');
+    expect(mustTid<HTMLTextAreaElement>('composer_input').value).toBe('');
+
+    // 홈 탭에 갔다가 돌아와도 메시지가 유지된다
+    clickTid('tab_home');
+    await settle();
+    clickTid('tab_chat');
+    await settle();
+    expect(tid('chat_message_list')?.textContent).toContain('@키래 안녕');
+  });
+
+  it('전 언어 탭 라벨은 🏠 Home · 💬 Meetup으로 동일하고, 탭 전환 문구는 현재 언어로 표시된다', async () => {
+    for (const locale of ['ko', 'en', 'ja', 'es'] as const) {
+      mount(freshState(), locale);
+      await settle();
+      expect(mustTid('tab_home').textContent, locale).toBe('🏠 Home');
+      expect(mustTid('tab_chat').textContent, locale).toBe('💬 Meetup');
+      expect(mustTid('home_go_chat').textContent, locale).toContain(DICTIONARIES[locale].goToChat);
+      clickTid('tab_chat');
+      await settle();
+      expect(mustTid('artifact_window').textContent, locale).toContain(DICTIONARIES[locale].artifactWindowTitle);
+      expect(mustTid('artifact_window_run').textContent, locale).toContain(DICTIONARIES[locale].runNow);
+      // cleanup for next locale
+      act(() => root!.unmount());
+      root = null;
+      container?.remove();
+      container = null;
+      document.body.innerHTML = '';
+    }
+  });
+});

@@ -91,6 +91,12 @@ function clickTid(id: string): void {
   });
 }
 
+/** 2번 Meetup(채팅) 탭으로 전환 (말풍선 아바타는 채팅 탭에 있다) */
+async function openChatTab(): Promise<void> {
+  clickTid('tab_chat');
+  await settle();
+}
+
 function bodyText(): string {
   return document.body.textContent ?? '';
 }
@@ -138,9 +144,11 @@ describe('아바타 갤러리·꾸미기', () => {
     // 상단 내 프로필 아바타: 기본 실루엣 + 우측 하단 + 배지
     expect(tid('appbar_avatar_default')).not.toBeNull();
     expect(tid('appbar_avatar_add')).not.toBeNull();
-    // 참여자 스트립·말풍선 아바타
+    // 참여자 스트립 아바타 (1번 홈 탭)
     expect(tid('participant_avatar_u_kiwi_default')).not.toBeNull();
     expect(tid('participant_avatar_ai_pickle_default')).not.toBeNull();
+    // 말풍선 아바타 (2번 Meetup 탭)
+    await openChatTab();
     expect(document.querySelectorAll('[data-testid="message_avatar_default"]').length).toBeGreaterThan(0);
     expect(tid('message_avatar_add')).not.toBeNull();
   });
@@ -199,6 +207,8 @@ describe('아바타 갤러리·꾸미기', () => {
     expect(hasBorderColor(mustTid('profile_avatar'), coral.color)).toBe(true);
     expect(hasBorderColor(mustTid('appbar_avatar'), coral.color)).toBe(true);
     expect(hasBorderColor(mustTid('participant_avatar_u_kiwi'), coral.color)).toBe(true);
+    // 말풍선 아바타는 2번 Meetup 탭에서도 실시간 반영된다
+    await openChatTab();
     expect(hasBorderColor(mustTid('message_avatar'), coral.color)).toBe(true);
 
     // 다른 링으로 교체

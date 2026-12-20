@@ -97,3 +97,14 @@
 | 라이브 확인 | https://dohini-lab.github.io/ki-meetup/ — 로드된 번들 `index-9f20dae70ef501f383d815a271fd7cd4.js`, 메인 방 제목 `Ki-Meetup`+`✏️` 버튼 표시, ✏️→`주말 키위 합방` 입력→✓ 저장 후 제목 즉시 변경 확인. `내 프로필` 모달에서 소개 입력칸(`bio_input`) 0개·`소개` 문구 없음·`/ 60` 카운터 없음(입력칸은 닉네임 1개뿐) 확인 |
 | 스크린샷 | `browser/ki-meetup-live-title-edit-button-2026-12-20-155142.png` · `browser/ki-meetup-live-title-edit-input-2026-12-20-155155.png` · `browser/ki-meetup-live-profile-modal-no-bio-2026-12-20-155208.png` |
 | 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결) |
+
+## 2탭 분리 — 1번 🏠 Home · 2번 💬 Meetup (2026-12-20 15:55–16:00 KST)
+| 항목 | 결과 |
+|---|---|
+| 2탭 바 | 상단 앱바 바로 아래 `tab_home`(`🏠 Home`) · `tab_chat`(`💬 Meetup`) 전환 바 추가 (전 언어 공통 영문 라벨, `accessibilityRole="tab"` + `aria-selected`, `MainScreen` `initialTab` prop으로 초기 탭 지정) |
+| 1번 Home 탭 (`home_tab`) | `BroadcastStage` + `배경 편집`/`폰트` 버튼 · `PricingBanner`(무료 체험 남은 시간) · 방 제목(`Ki-Meetup` + `✏️` 편집) + `🔗 초대` · `실시간 번역` 스위치 · `ParticipantStrip`(참여자 · N 가로 카드) · 하단 `💬 Meetup 채팅창으로 이동`(`home_go_chat`) 버튼. 채팅 말풍선·입력창·IT 결과물 창은 렌더하지 않음 |
+| 2번 Meetup 탭 (`chat_tab`) | 상단 고정 `artifact_window`: 가장 최근 메시지에 첨부된(없으면 최신 `createdAt`) IT 결과물의 제목·공유자·실행 횟수·`▶ 바로 실행`(`artifact_window_run`)·`📄 파일 열기`(`artifact_window_open_file`)·접기/펼치기(`artifact_window_toggle`, 접어도 제목·바로 실행 유지). 결과물이 없으면 빈 안내(`artifact_window_empty`). 그 아래 `chat_message_list` 스크롤 영역(메시지 말풍선·결과물 카드) + 하단 고정 `chat_composer_dock`(Composer). 스테이지·배경/폰트·타이머·참여자 스트립은 렌더하지 않음 |
+| i18n | `locales.ts` 4개 언어에 `tabHome`(전 언어 `🏠 Home`) · `tabChat`(전 언어 `💬 Meetup`) · `goToChat` · `artifactWindowTitle` · `artifactWindowEmpty` · `artifactWindowCollapse` · `artifactWindowExpand` 추가 |
+| 검증 | `npx tsc --noEmit` exit 0 · `npx vitest run` **15파일 133테스트 전부 통과** (신규 `Tabs.integration.test.tsx` 8건: 기본 Home 탭 노출/미노출, Meetup 전환 시 요소 분리, IT 결과물 창 상단 고정·DOM 순서·바로 실행·실행 횟수·접기/펼치기, 최신 결과물 우선, 결과물 없음 안내, 이동 버튼, 메시지 전송·탭 전환 후 유지, 4개 언어 탭 라벨 / 기존 스모크·통합 테스트는 2탭 구조에 맞게 갱신) · `CI=1 npx expo export --platform web --max-workers 1` 성공 (287 modules, `index-6bc2cce6e18b7e0563c5c6fdaebc06a1.js` 643KB) |
+| 번들 점검 | `tab_home`·`tab_chat`·`artifact_window_run`·`home_go_chat`·`tabHome:'🏠 Home'`·`tabChat:'💬 Meetup'` 포함, `SERVICE_ROLE_KEY`·`주말 미니앱 합방` 0건 |
+| 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결) |

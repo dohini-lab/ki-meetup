@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 
 import { BroadcastStage } from '../components/BroadcastStage';
@@ -16,7 +17,9 @@ import { MessageBubble } from '../components/MessageBubble';
 import { ParticipantStrip } from '../components/ParticipantStrip';
 import { PricingBanner } from '../components/PricingBanner';
 import { Avatar } from '../components/Avatar';
+import { AppButton, Badge } from '../components/ui';
 import { getFontOption } from '../domain/fonts';
+import type { Artifact } from '../domain/types';
 import { useNow } from '../hooks/useNow';
 import { useI18n, LOCALE_NAMES } from '../i18n';
 import { BackgroundEditModal } from '../modals/BackgroundEditModal';
@@ -31,12 +34,18 @@ import { SettingsModal } from '../modals/SettingsModal';
 import { ROOM_TITLE_MAX, useRoom } from '../state/RoomContext';
 import { colors, radii, SYSTEM_FONT } from '../theme';
 
-export function MainScreen() {
+/** 메인 화면 탭: 1번 홈(배경·타이머·참여자) / 2번 채팅(IT 결과물 창 + 독립 채팅창) */
+export type MainTab = 'home' | 'chat';
+
+export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {}) {
   const { t, locale } = useI18n();
   const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle } = useRoom();
   const now = useNow(30000);
   const composerRef = useRef<ComposerHandle>(null);
+  const chatScrollRef = useRef<ScrollViewInstance>(null);
 
+  const [tab, setTab] = useState<MainTab>(initialTab);
+  const [artifactCollapsed, setArtifactCollapsed] = useState(false);
   const [inviteVisible, setInviteVisible] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(room.title);
@@ -54,6 +63,21 @@ export function MainScreen() {
 
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m] as const)), [members]);
   const fontOption = getFontOption(room.background.fontId);
+
+  /** 채팅 탭 상단에 고정할 공유된 IT 결과물: 가장 최근 메시지에 첨부된 결과물 우선 */
+  const sharedArtifact = useMemo<Artifact | undefined>(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const artifactId = messages[i]?.artifactId;
+      if (artifactId && artifacts[artifactId]) return artifacts[artifactId];
+    }
+    const all = Object.values(artifacts);
+    all.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+    return all[0];
+  }, [messages, artifacts]);
+  const sharedArtifactAuthor = sharedArtifact ? memberById.get(sharedArtifact.createdByMemberId) : undefined;
+  const sharedArtifactFirstLine = sharedArtifact
+    ? sharedArtifact.code.split('\n').find((line) => line.trim().length > 0) ?? ''
+    : '';
 
   const openSandbox = useCallback((artifactId: string) => {
     setFileArtifactId(null);
@@ -141,151 +165,297 @@ export function MainScreen() {
         </View>
       </View>
 
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.column}>
-          {/* B 시안 방송형 합방 UI */}
-          <BroadcastStage settings={room.background} testID="broadcast_stage" />
-
-          <View style={styles.stageActions}>
-            <Pressable
-              testID="open_background_edit"
-              onPress={() => setBackgroundVisible(true)}
-              style={styles.stageActionBtn}
-              accessibilityRole="button"
-              accessibilityLabel={t('bgEdit')}
-            >
-              <Text style={styles.stageActionText}>🎨 {t('bgEdit')}</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setBackgroundVisible(true)}
-              style={styles.stageActionBtn}
-              accessibilityRole="button"
-              accessibilityLabel={t('fontLabelShort')}
-            >
-              <Text style={styles.stageActionText} numberOfLines={1}>
-                🔤 {t('fontLabelShort')}: {fontOption.label}
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* 요금 · 72시간 카운팅 */}
-          <PricingBanner onOpenPlans={() => setPricingVisible(true)} />
-
-          {/* 방 헤더 + 초대 + 번역 토글 */}
-          <View style={styles.roomHeader}>
-            <View style={{ flex: 1, gap: 2 }}>
-              {editingTitle ? (
-                <View style={styles.titleEditRow}>
-                  <TextInput
-                    testID="room_title_input"
-                    value={titleDraft}
-                    onChangeText={setTitleDraft}
-                    placeholder={t('roomTitlePlaceholder')}
-                    placeholderTextColor={colors.muted}
-                    maxLength={ROOM_TITLE_MAX}
-                    autoFocus
-                    onSubmitEditing={saveRoomTitle}
-                    accessibilityLabel={t('roomTitleEdit')}
-                    style={styles.titleInput}
-                  />
-                  <Pressable
-                    testID="room_title_save"
-                    onPress={saveRoomTitle}
-                    disabled={!titleTrimmed}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('save')}
-                    style={[styles.titleEditBtn, styles.titleSaveBtn, !titleTrimmed && { opacity: 0.4 }]}
-                  >
-                    <Text style={styles.titleSaveText}>✓</Text>
-                  </Pressable>
-                  <Pressable
-                    testID="room_title_cancel"
-                    onPress={cancelEditTitle}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('cancel')}
-                    style={styles.titleEditBtn}
-                  >
-                    <Text style={styles.titleCancelText}>✕</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <View style={styles.roomTitleRow}>
-                  <Text style={[styles.roomTitle, { flexShrink: 1 }]} numberOfLines={1} testID="room_title_text">
-                    {room.title || t('roomTitle')}
-                  </Text>
-                  <Pressable
-                    testID="room_title_edit"
-                    onPress={startEditTitle}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('roomTitleEdit')}
-                    hitSlop={8}
-                    style={styles.titleEditIconBtn}
-                  >
-                    <Text style={styles.titleEditIcon}>✏️</Text>
-                  </Pressable>
-                </View>
-              )}
-              <Text style={styles.roomSub} numberOfLines={1}>
-                {t('freeTrial')} · {t('dialogueAiUsage', { n: members.filter((m) => m.kind === 'dialogue_ai').length })}
-              </Text>
-            </View>
-            <Pressable
-              testID="open_invite"
-              onPress={() => setInviteVisible(true)}
-              accessibilityRole="button"
-              accessibilityLabel={t('inviteTitle')}
-              style={styles.inviteBtn}
-            >
-              <Text style={styles.inviteBtnText}>🔗 {t('invite')}</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.translateRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.translateLabel}>🌐 {t('translateToggle')}</Text>
-              <Text style={styles.translateCaption}>{t('translateCaption')}</Text>
-            </View>
-            <Switch
-              testID="translate_switch_main"
-              value={room.translateEnabled}
-              onValueChange={toggleTranslate}
-              trackColor={{ false: colors.borderStrong, true: colors.tealSoft }}
-              thumbColor={colors.white}
-            />
-          </View>
-
-          {/* 참여자 (사람 + AI 프로필 구분) */}
-          <ParticipantStrip
-            onPressMe={() => setProfileVisible(true)}
-            onManage={() => setMembersVisible(true)}
-          />
-
-          {/* 메시지 */}
-          <View style={styles.messages}>
-            {messages.map((msg) => (
-              <MessageBubble
-                key={msg.id}
-                message={msg}
-                member={memberById.get(msg.memberId)}
-                artifact={msg.artifactId ? artifacts[msg.artifactId] : undefined}
-                onRunArtifact={openSandbox}
-                onOpenArtifact={openFile}
-                onRequestChanges={requestChanges}
-                nowMs={now}
-              />
-            ))}
-          </View>
-
-          {/* 입력창: 감정 칩 6종 + @멘션 자동완성 + 응답 대상 미리보기 */}
-          <Composer ref={composerRef} onViewPlans={() => setPricingVisible(true)} />
-
-          <Text style={styles.footerNote}>{t('aboutNote')}</Text>
+      {/* 2탭 전환 바: 1번 홈 / 2번 채팅 */}
+      <View style={styles.tabBar} accessibilityRole="tablist">
+        <View style={styles.tabBarInner}>
+          <Pressable
+            testID="tab_home"
+            onPress={() => setTab('home')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === 'home' }}
+            aria-selected={tab === 'home'}
+            accessibilityLabel={t('tabHome')}
+            style={[styles.tabBtn, tab === 'home' && styles.tabBtnActive]}
+          >
+            <Text style={[styles.tabBtnText, tab === 'home' && styles.tabBtnTextActive]} numberOfLines={1}>
+              {t('tabHome')}
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="tab_chat"
+            onPress={() => setTab('chat')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === 'chat' }}
+            aria-selected={tab === 'chat'}
+            accessibilityLabel={t('tabChat')}
+            style={[styles.tabBtn, tab === 'chat' && styles.tabBtnActive]}
+          >
+            <Text style={[styles.tabBtnText, tab === 'chat' && styles.tabBtnTextActive]} numberOfLines={1}>
+              {t('tabChat')}
+            </Text>
+          </Pressable>
         </View>
-      </ScrollView>
+      </View>
+
+      {tab === 'home' ? (
+        /* ───────────── 탭 1 : 홈 (방송 스테이지 · 타이머 · 방 제목 · 번역 · 참여자) ───────────── */
+        <ScrollView
+          testID="home_tab"
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.column}>
+            <BroadcastStage settings={room.background} testID="broadcast_stage" />
+
+            <View style={styles.stageActions}>
+              <Pressable
+                testID="open_background_edit"
+                onPress={() => setBackgroundVisible(true)}
+                style={styles.stageActionBtn}
+                accessibilityRole="button"
+                accessibilityLabel={t('bgEdit')}
+              >
+                <Text style={styles.stageActionText}>🎨 {t('bgEdit')}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setBackgroundVisible(true)}
+                style={styles.stageActionBtn}
+                accessibilityRole="button"
+                accessibilityLabel={t('fontLabelShort')}
+              >
+                <Text style={styles.stageActionText} numberOfLines={1}>
+                  🔤 {t('fontLabelShort')}: {fontOption.label}
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* 요금 · 72시간 카운팅 */}
+            <PricingBanner onOpenPlans={() => setPricingVisible(true)} />
+
+            {/* 방 헤더 + 초대 + 번역 토글 */}
+            <View style={styles.roomHeader}>
+              <View style={{ flex: 1, gap: 2 }}>
+                {editingTitle ? (
+                  <View style={styles.titleEditRow}>
+                    <TextInput
+                      testID="room_title_input"
+                      value={titleDraft}
+                      onChangeText={setTitleDraft}
+                      placeholder={t('roomTitlePlaceholder')}
+                      placeholderTextColor={colors.muted}
+                      maxLength={ROOM_TITLE_MAX}
+                      autoFocus
+                      onSubmitEditing={saveRoomTitle}
+                      accessibilityLabel={t('roomTitleEdit')}
+                      style={styles.titleInput}
+                    />
+                    <Pressable
+                      testID="room_title_save"
+                      onPress={saveRoomTitle}
+                      disabled={!titleTrimmed}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('save')}
+                      style={[styles.titleEditBtn, styles.titleSaveBtn, !titleTrimmed && { opacity: 0.4 }]}
+                    >
+                      <Text style={styles.titleSaveText}>✓</Text>
+                    </Pressable>
+                    <Pressable
+                      testID="room_title_cancel"
+                      onPress={cancelEditTitle}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('cancel')}
+                      style={styles.titleEditBtn}
+                    >
+                      <Text style={styles.titleCancelText}>✕</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={styles.roomTitleRow}>
+                    <Text style={[styles.roomTitle, { flexShrink: 1 }]} numberOfLines={1} testID="room_title_text">
+                      {room.title || t('roomTitle')}
+                    </Text>
+                    <Pressable
+                      testID="room_title_edit"
+                      onPress={startEditTitle}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('roomTitleEdit')}
+                      hitSlop={8}
+                      style={styles.titleEditIconBtn}
+                    >
+                      <Text style={styles.titleEditIcon}>✏️</Text>
+                    </Pressable>
+                  </View>
+                )}
+                <Text style={styles.roomSub} numberOfLines={1}>
+                  {t('freeTrial')} · {t('dialogueAiUsage', { n: members.filter((m) => m.kind === 'dialogue_ai').length })}
+                </Text>
+              </View>
+              <Pressable
+                testID="open_invite"
+                onPress={() => setInviteVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel={t('inviteTitle')}
+                style={styles.inviteBtn}
+              >
+                <Text style={styles.inviteBtnText}>🔗 {t('invite')}</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.translateRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.translateLabel}>🌐 {t('translateToggle')}</Text>
+                <Text style={styles.translateCaption}>{t('translateCaption')}</Text>
+              </View>
+              <Switch
+                testID="translate_switch_main"
+                value={room.translateEnabled}
+                onValueChange={toggleTranslate}
+                trackColor={{ false: colors.borderStrong, true: colors.tealSoft }}
+                thumbColor={colors.white}
+              />
+            </View>
+
+            {/* 참여자 (사람 + AI 프로필 구분) */}
+            <ParticipantStrip
+              onPressMe={() => setProfileVisible(true)}
+              onManage={() => setMembersVisible(true)}
+            />
+
+            <Pressable
+              testID="home_go_chat"
+              onPress={() => setTab('chat')}
+              accessibilityRole="button"
+              accessibilityLabel={t('goToChat')}
+              style={({ pressed }) => [styles.goChatBtn, pressed && { opacity: 0.85 }]}
+            >
+              <Text style={styles.goChatText}>{t('goToChat')}</Text>
+            </Pressable>
+
+            <Text style={styles.footerNote}>{t('aboutNote')}</Text>
+          </View>
+        </ScrollView>
+      ) : (
+        /* ───────────── 탭 2 : 채팅 (상단 IT 결과물 창 고정 + 독립 채팅창) ───────────── */
+        <View testID="chat_tab" style={styles.chatTab}>
+          {/* 상단 고정: 공유된 IT 결과물 창 (가장 최근/활성 결과물 + 바로 실행) */}
+          <View style={styles.artifactDock}>
+            <View style={styles.column}>
+              <View style={styles.artifactWindow} testID="artifact_window">
+                {sharedArtifact ? (
+                  <>
+                    <View style={styles.artifactWinHead}>
+                      <View style={styles.artifactWinHeadLeft}>
+                        <Badge
+                          label={`🖥 ${t('artifactWindowTitle')}`}
+                          bg={colors.purpleSoft}
+                          fg={colors.purple}
+                        />
+                        <Text style={styles.artifactWinBadgeNote} numberOfLines={1}>
+                          {t('artifactBadge')}
+                        </Text>
+                      </View>
+                      <Pressable
+                        testID="artifact_window_toggle"
+                        onPress={() => setArtifactCollapsed((v) => !v)}
+                        accessibilityRole="button"
+                        accessibilityLabel={artifactCollapsed ? t('artifactWindowExpand') : t('artifactWindowCollapse')}
+                        hitSlop={8}
+                        style={styles.artifactWinToggleBtn}
+                      >
+                        <Text style={styles.artifactWinToggleText}>
+                          {artifactCollapsed
+                            ? `▾ ${t('artifactWindowExpand')}`
+                            : `▴ ${t('artifactWindowCollapse')}`}
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.artifactWinBody}>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={styles.artifactWinTitle} numberOfLines={1} testID="artifact_window_title">
+                          {sharedArtifact.title}
+                        </Text>
+                        <Text style={styles.artifactWinMeta} numberOfLines={1}>
+                          {sharedArtifactAuthor?.name ?? ''} · ▶ {sharedArtifact.runCount}
+                          {sharedArtifact.saved ? ` · 💾 ${t('sandboxSaved')}` : ''}
+                        </Text>
+                      </View>
+                      <AppButton
+                        small
+                        label={`▶ ${t('runNow')}`}
+                        onPress={() => openSandbox(sharedArtifact.id)}
+                        tone="primary"
+                        testID="artifact_window_run"
+                      />
+                    </View>
+
+                    {!artifactCollapsed ? (
+                      <View style={styles.artifactWinExtra}>
+                        <Text style={styles.artifactWinCode} numberOfLines={1}>
+                          {sharedArtifactFirstLine}
+                        </Text>
+                        <AppButton
+                          small
+                          label={`📄 ${t('openFile')}`}
+                          onPress={() => openFile(sharedArtifact.id)}
+                          tone="ghost"
+                          testID="artifact_window_open_file"
+                        />
+                      </View>
+                    ) : null}
+                  </>
+                ) : (
+                  <View style={styles.artifactWinEmptyRow}>
+                    <Badge
+                      label={`🖥 ${t('artifactWindowTitle')}`}
+                      bg={colors.purpleSoft}
+                      fg={colors.purple}
+                    />
+                    <Text style={styles.artifactWinEmptyText} numberOfLines={1} testID="artifact_window_empty">
+                      {t('artifactWindowEmpty')}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            </View>
+          </View>
+
+          {/* 독립 채팅창: 메시지 리스트 스크롤 영역 */}
+          <ScrollView
+            ref={chatScrollRef}
+            testID="chat_message_list"
+            style={styles.chatScroll}
+            contentContainerStyle={styles.chatScrollContent}
+            keyboardShouldPersistTaps="handled"
+            onContentSizeChange={() => chatScrollRef.current?.scrollToEnd({ animated: true })}
+          >
+            <View style={styles.column}>
+              <View style={styles.messages}>
+                {messages.map((msg) => (
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg}
+                    member={memberById.get(msg.memberId)}
+                    artifact={msg.artifactId ? artifacts[msg.artifactId] : undefined}
+                    onRunArtifact={openSandbox}
+                    onOpenArtifact={openFile}
+                    onRequestChanges={requestChanges}
+                    nowMs={now}
+                  />
+                ))}
+              </View>
+            </View>
+          </ScrollView>
+
+          {/* 독립 채팅창: 하단 입력창 고정 */}
+          <View style={styles.composerDock} testID="chat_composer_dock">
+            <View style={styles.column}>
+              <Composer ref={composerRef} onViewPlans={() => setPricingVisible(true)} />
+            </View>
+          </View>
+        </View>
+      )}
 
       <InviteModal visible={inviteVisible} onClose={() => setInviteVisible(false)} />
       <ProfileEditModal visible={profileVisible} onClose={() => setProfileVisible(false)} />
@@ -406,6 +576,42 @@ const styles = StyleSheet.create({
   },
   gearBtn: {
     padding: 4,
+  },
+  tabBar: {
+    backgroundColor: colors.card,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  tabBarInner: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: colors.mintSoft,
+    borderRadius: radii.pill,
+    padding: 3,
+  },
+  tabBtn: {
+    flex: 1,
+    borderRadius: radii.pill,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabBtnActive: {
+    backgroundColor: colors.teal,
+  },
+  tabBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.teal,
+  },
+  tabBtnTextActive: {
+    color: colors.white,
   },
   scrollContent: {
     padding: 12,
@@ -540,8 +746,17 @@ const styles = StyleSheet.create({
     color: colors.muted,
     marginTop: 1,
   },
-  messages: {
-    marginTop: 2,
+  goChatBtn: {
+    backgroundColor: colors.deepTeal,
+    borderRadius: radii.lg,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  goChatText: {
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: '800',
   },
   footerNote: {
     textAlign: 'center',
@@ -549,5 +764,111 @@ const styles = StyleSheet.create({
     color: colors.muted,
     marginTop: 4,
     fontFamily: SYSTEM_FONT,
+  },
+  chatTab: {
+    flex: 1,
+  },
+  artifactDock: {
+    backgroundColor: colors.card,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  artifactWindow: {
+    backgroundColor: colors.purpleSoft,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: '#D8D2F6',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 6,
+  },
+  artifactWinHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  artifactWinHeadLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  artifactWinBadgeNote: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.purple,
+    flexShrink: 1,
+  },
+  artifactWinToggleBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: '#D8D2F6',
+  },
+  artifactWinToggleText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.purple,
+  },
+  artifactWinBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  artifactWinTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: colors.text,
+  },
+  artifactWinMeta: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.muted,
+  },
+  artifactWinExtra: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  artifactWinCode: {
+    flex: 1,
+    fontSize: 10,
+    color: colors.muted,
+    fontFamily: 'monospace',
+  },
+  artifactWinEmptyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  artifactWinEmptyText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.muted,
+  },
+  chatScroll: {
+    flex: 1,
+  },
+  chatScrollContent: {
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 12,
+  },
+  messages: {
+    marginTop: 2,
+  },
+  composerDock: {
+    backgroundColor: colors.card,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 10,
   },
 });
