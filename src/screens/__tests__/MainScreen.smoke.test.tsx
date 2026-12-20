@@ -96,9 +96,20 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', (
     expect(html).toContain(DICTIONARIES.ko.openFile);
     expect(html).toContain(DICTIONARIES.ko.requestChanges);
     expect(html).toContain('Great! I brought a tiny headline generator idea');
-    for (const key of ['emotion_happy', 'emotion_thinking', 'emotion_fire', 'emotion_laugh', 'emotion_touched', 'emotion_sleepy'] as const) {
+    // 컴팩트 글쓰기 박스: 입력칸·전송 + 하단 툴바(답변 길이·감정·멘션·사진·파일)가 한 박스 안에 있다
+    expect(html).toContain('data-testid="composer_toolbar"');
+    expect(html).toContain('data-testid="composer_reply_length"');
+    expect(html).toContain('data-testid="composer_reply_concise"');
+    expect(html).toContain('data-testid="composer_reply_normal"');
+    expect(html).toContain('data-testid="composer_emotion_button"');
+    expect(html).toContain('data-testid="composer_mention_button"');
+    expect(html).toContain('data-testid="composer_photo_button"');
+    expect(html).toContain('data-testid="composer_file_button"');
+    for (const key of ['composerEmotionButton', 'composerMentionButton', 'composerPhotoButton', 'composerFileButton'] as const) {
       expect(html).toContain(DICTIONARIES.ko[key]);
     }
+    // 감정 6종 팝오버는 닫힌 상태 (버튼을 누르면 열린다)
+    expect(html).not.toContain('data-testid="composer_emotion_popover"');
     expect(html).toContain(DICTIONARIES.ko.composerPlaceholder);
     // 채팅 탭에는 방송 스테이지·배경/폰트·타이머·참여자 스트립이 없어야 한다
     expect(html).not.toContain('data-testid="home_tab"');

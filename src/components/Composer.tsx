@@ -1,5 +1,7 @@
 import React, { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
+  Image,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,7 +11,9 @@ import {
   type TextInputInstance,
   type TextInputSelectionChangeEvent,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 
+import { formatFileSize } from '../domain/attachments';
 import { EMOTIONS } from '../domain/emotions';
 import {
   applyMention,
@@ -19,8 +23,9 @@ import {
 } from '../domain/mentions';
 import { getToolAiCreditCost } from '../domain/pricing';
 import { REPLY_LENGTHS } from '../domain/replyLength';
-import type { EmotionId } from '../domain/types';
+import type { EmotionId, MessageAttachment } from '../domain/types';
 import { useI18n } from '../i18n';
+import { pickFileFromDevice } from '../lib/attachFile';
 import { useRoom } from '../state/RoomContext';
 import { colors, radii, SYSTEM_FONT } from '../theme';
 import { Avatar } from './Avatar';
@@ -32,6 +37,13 @@ export interface ComposerHandle {
   focus: () => void;
 }
 
+/**
+ * 글쓰기 도크 — 하나의 둥근 네모 박스 안에 입력칸과 툴바를 모두 넣은 컴팩트 구조
+ *  - 위: 입력칸 + 전송 버튼
+ *  - 아래(같은 박스 내부 하단 툴바): 답변 길이(⚡ 절약형/💬 일반형) · 감정 · @멘션 · 사진 · 파일
+ *  - 감정 버튼을 누르면 바로 위에 6종 감정 줄이 열려 고를 수 있다
+ *  - 사진(expo-image-picker) · 파일(<input type="file">)은 입력칸 안 첨부 칩으로 미리 보이고 전송 시 말풍선에 붙는다
+ */
 export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(function Composer(
   { onViewPlans },
   ref,
@@ -41,7 +53,16 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
   const [text, setText] = useState('');
   const [caret, setCaret] = useState(0);
   const [selectedEmotion, setSelectedEmotion] = useState<EmotionId | undefined>(undefined);
+  const [emotionOpen, setEmotionOpen] = useState(false);
+  const [attachments, setAttachments] = useState<MessageAttachment[]>([]);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const attachSeqRef = useRef(0);
   const inputRef = useRef<TextInputInstance>(null);
+
+  const nextAttachmentId = () => {
+    attachSeqRef.current += 1;
+    return `att_${Date.now().toString(36)}_${attachSeqRef.current}`;
+  };
 
   useImperativeHandle(ref, () => ({
     insertMention: (name: string) => {
@@ -96,18 +117,103 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
   };
 
   const toggleEmotion = (id: EmotionId) => {
+    const next = selectedEmotion === id ? undefined : id;
     setEmotion(me.id, id);
-    setSelectedEmotion((prev) => (prev === id ? undefined : id));
+    setSelectedEmotion(next);
+    setEmotionOpen(false);
   };
 
-  const canSend = !trial.expired && text.trim().length > 0;
+  /** @ 버튼: 입력 끝에 `@`를 넣고 포커스해 참여자 후보 목록을 연다 */
+  const insertMentionTrigger = () => {
+    const base = text.length > 0 && !/\s$/.test(text) ? `${text} ` : text;
+    const next = `${base}@`;
+    setText(next);
+    setCaret(next.length);
+    setEmotionOpen(false);
+    inputRef.current?.focus();
+  };
+
+  const addAttachments = (items: MessageAttachment[]) => {
+    if (items.length === 0) return;
+    setAttachError(null);
+    setAttachments((prev) => [...prev, ...items]);
+  };
+
+  const removeAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  /** 📷 사진: 갤러리에서 사진 고르기 (expo-image-picker) */
+  const pickPhoto = async () => {
+    setAttachError(null);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const asset = result.assets[0];
+        const assetAny = asset as unknown as {
+          fileName?: string | null;
+          fileSize?: number | null;
+          mimeType?: string | null;
+        };
+        addAttachments([
+          {
+            id: nextAttachmentId(),
+            kind: 'image',
+            name: assetAny.fileName || `photo_${Date.now()}.jpg`,
+            mimeType: assetAny.mimeType ?? 'image/jpeg',
+            sizeBytes: assetAny.fileSize ?? 0,
+            uri: asset.uri,
+          },
+        ]);
+      }
+    } catch {
+      setAttachError(t('composerPhotoError'));
+    }
+  };
+
+  /** 📎 파일: 웹은 <input type="file">, 네이티브는 미지원 안내 */
+  const pickFile = async () => {
+    setAttachError(null);
+    try {
+      const result = await pickFileFromDevice();
+      if (result.status === 'unsupported') {
+        setAttachError(t('composerFileUnsupported'));
+        return;
+      }
+      if (result.status !== 'picked') return;
+      const file = result.file;
+      const isImage = (file.mimeType ?? '').startsWith('image/');
+      addAttachments([
+        {
+          id: nextAttachmentId(),
+          kind: isImage ? 'image' : 'file',
+          name: file.name,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          uri: isImage ? file.uri : undefined,
+        },
+      ]);
+    } catch {
+      setAttachError(t('composerFileUnsupported'));
+    }
+  };
+
+  const canSend = !trial.expired && (text.trim().length > 0 || attachments.length > 0);
   const submit = () => {
     if (!canSend) return;
-    sendMessage(text, locale, selectedEmotion);
+    sendMessage(text, locale, selectedEmotion, attachments.length > 0 ? attachments : undefined);
     setText('');
     setCaret(0);
     setSelectedEmotion(undefined);
-    inputRef.current?.focus();
+    setAttachments([]);
+    setAttachError(null);
+    setEmotionOpen(false);
+    // 전송 직후 자판을 내려(iOS Safari·네이티브 모두) 위쪽 채팅 말풍선이 가리지 않게 한다
+    inputRef.current?.blur();
+    Keyboard.dismiss();
   };
 
   if (trial.expired) {
@@ -119,61 +225,39 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
     );
   }
 
+  const selectedEmotionInfo = EMOTIONS.find((e) => e.id === selectedEmotion);
+
   return (
     <View style={styles.wrap} testID="composer">
-      {/* 답변 길이 선택: 절약형(한 줄로 짧게) / 일반형(보통 길이) */}
-      <View style={styles.replyLengthRow}>
-        <Text style={styles.replyLengthLabel}>📏 {t('replyLengthLabel')}</Text>
-        <View style={styles.replySegmentGroup} testID="composer_reply_length">
-          {REPLY_LENGTHS.map((length) => {
-            const active = room.replyLength === length;
-            return (
-              <Pressable
-                key={length}
-                testID={`composer_reply_${length}`}
-                onPress={() => setReplyLength(length)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={t(length === 'concise' ? 'replyLengthConcise' : 'replyLengthNormal')}
-                style={[styles.replySegment, active && styles.replySegmentActive]}
-              >
-                <Text style={[styles.replySegmentText, active && styles.replySegmentTextActive]}>
-                  {length === 'concise' ? '⚡ ' : '💬 '}
-                  {t(length === 'concise' ? 'replyLengthConcise' : 'replyLengthNormal')}
-                </Text>
-              </Pressable>
-            );
-          })}
+      {/* 감정 버튼을 누르면 바로 위에 열리는 6종 감정 줄 */}
+      {emotionOpen ? (
+        <View style={styles.popover} testID="composer_emotion_popover">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.popoverRow}>
+            {EMOTIONS.map((em) => {
+              const active = selectedEmotion === em.id;
+              return (
+                <Pressable
+                  key={em.id}
+                  testID={`composer_emotion_${em.id}`}
+                  onPress={() => toggleEmotion(em.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={t(`emotion_${em.id}` as 'emotion_happy')}
+                  style={[
+                    styles.emotionChip,
+                    active && { backgroundColor: `${em.color}26`, borderColor: em.color },
+                  ]}
+                >
+                  <Text style={styles.emotionEmoji}>{em.emoji}</Text>
+                  <Text style={[styles.emotionText, active && { color: em.color, fontWeight: '800' }]}>
+                    {t(`emotion_${em.id}` as 'emotion_happy')}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
-        <Text style={styles.replyLengthHint}>
-          {room.replyLength === 'concise' ? t('replyLengthConciseHint') : t('replyLengthNormalHint')}
-        </Text>
-      </View>
-
-      {/* 6종 감정 칩 */}
-      <View style={styles.emotionHeader}>
-        <Text style={styles.emotionLabel}>{t('emotionRowLabel')}</Text>
-        <Text style={styles.mentionHint}>{t('mentionHint')}</Text>
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-        {EMOTIONS.map((em) => {
-          const active = selectedEmotion === em.id;
-          return (
-            <Pressable
-              key={em.id}
-              onPress={() => toggleEmotion(em.id)}
-              accessibilityRole="button"
-              accessibilityLabel={t(`emotion_${em.id}` as 'emotion_happy')}
-              style={[styles.emotionChip, active && { backgroundColor: `${em.color}26`, borderColor: em.color }]}
-            >
-              <Text style={styles.emotionEmoji}>{em.emoji}</Text>
-              <Text style={[styles.emotionText, active && { color: em.color, fontWeight: '800' }]}>
-                {t(`emotion_${em.id}` as 'emotion_happy')}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      ) : null}
 
       {/* @멘션 자동완성 팝업 */}
       {mentionQuery && candidates.length > 0 ? (
@@ -188,7 +272,7 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
                 accessibilityLabel={`@${c.name}`}
                 style={styles.mentionChip}
               >
-                <Avatar uri={c.avatarUri} ring={c.avatarRing} size={26} showAddBadge={false} testID={`mention_avatar_${c.id}`} />
+                <Avatar uri={c.avatarUri} ring={c.avatarRing} size={24} showAddBadge={false} testID={`mention_avatar_${c.id}`} />
                 <Text style={styles.mentionChipText}>@{c.name}</Text>
               </Pressable>
             ))}
@@ -197,7 +281,7 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
       ) : null}
 
       {responderPreview && (responderPreview.main || responderPreview.tool) ? (
-        <View style={styles.previewBox}>
+        <View style={styles.previewBox} testID="composer_responder_preview">
           {responderPreview.main ? <Text style={styles.previewText}>{responderPreview.main}</Text> : null}
           {responderPreview.tool ? (
             <Text style={[styles.previewText, { color: colors.gold }]}>{responderPreview.tool}</Text>
@@ -205,6 +289,56 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
         </View>
       ) : null}
 
+      {/* 첨부 전 미리보기 칩 (사진 썸네일 · 파일명/크기 + ✕) */}
+      {attachments.length > 0 ? (
+        <View style={styles.attachRow} testID="composer_attachment_chips">
+          {attachments.map((att) => (
+            <View
+              key={att.id}
+              testID={`composer_attachment_chip_${att.id}`}
+              accessibilityLabel={att.kind === 'image' ? t('attachmentPhotoLabel') : t('attachmentFileLabel')}
+              style={styles.attachChip}
+            >
+              {att.kind === 'image' && att.uri ? (
+                <Image
+                  testID={`composer_attachment_thumb_${att.id}`}
+                  source={{ uri: att.uri }}
+                  resizeMode="cover"
+                  style={styles.attachThumb}
+                />
+              ) : (
+                <Text style={styles.attachChipIcon}>📎</Text>
+              )}
+              <View style={styles.attachChipInfo}>
+                <Text style={styles.attachChipName} numberOfLines={1}>
+                  {att.name}
+                </Text>
+                <Text style={styles.attachChipSize}>
+                  {att.kind === 'image' ? t('attachmentPhotoLabel') : formatFileSize(att.sizeBytes)}
+                </Text>
+              </View>
+              <Pressable
+                testID={`composer_attachment_remove_${att.id}`}
+                onPress={() => removeAttachment(att.id)}
+                accessibilityRole="button"
+                accessibilityLabel={t('attachmentRemove')}
+                hitSlop={8}
+                style={styles.attachRemoveBtn}
+              >
+                <Text style={styles.attachRemoveText}>✕</Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {attachError ? (
+        <Text style={styles.attachError} testID="composer_attach_error">
+          {attachError}
+        </Text>
+      ) : null}
+
+      {/* 입력칸 + 전송 */}
       <View style={styles.inputRow}>
         <TextInput
           ref={inputRef}
@@ -232,6 +366,80 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
           <Text style={styles.sendText}>{t('send')} ➤</Text>
         </Pressable>
       </View>
+
+      {/* 같은 글쓰기 박스 내부 하단 툴바: 네모 버튼들 */}
+      <View style={styles.toolbar} testID="composer_toolbar">
+        <View style={styles.replyGroup} testID="composer_reply_length">
+          {REPLY_LENGTHS.map((length) => {
+            const active = room.replyLength === length;
+            return (
+              <Pressable
+                key={length}
+                testID={`composer_reply_${length}`}
+                onPress={() => setReplyLength(length)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                aria-checked={active}
+                accessibilityLabel={t(length === 'concise' ? 'replyLengthConcise' : 'replyLengthNormal')}
+                style={[styles.squareBtn, active && styles.squareBtnActive]}
+              >
+                <Text style={[styles.squareBtnText, active && styles.squareBtnTextActive]}>
+                  {length === 'concise' ? '⚡ ' : '💬 '}
+                  {t(length === 'concise' ? 'replyLengthConcise' : 'replyLengthNormal')}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Pressable
+          testID="composer_emotion_button"
+          onPress={() => setEmotionOpen((v) => !v)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: emotionOpen, selected: Boolean(selectedEmotionInfo) }}
+          accessibilityLabel={t('emotionRowLabel')}
+          style={[
+            styles.squareBtn,
+            selectedEmotionInfo && { borderColor: selectedEmotionInfo.color, backgroundColor: `${selectedEmotionInfo.color}1F` },
+          ]}
+        >
+          <Text style={[styles.squareBtnText, selectedEmotionInfo && { color: selectedEmotionInfo.color }]}>
+            {selectedEmotionInfo
+              ? `${selectedEmotionInfo.emoji} ${t(`emotion_${selectedEmotionInfo.id}` as 'emotion_happy')}`
+              : `😄 ${t('composerEmotionButton')}`}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          testID="composer_mention_button"
+          onPress={insertMentionTrigger}
+          accessibilityRole="button"
+          accessibilityLabel={t('composerMentionButton')}
+          style={styles.squareBtn}
+        >
+          <Text style={styles.squareBtnText}>@ {t('composerMentionButton')}</Text>
+        </Pressable>
+
+        <Pressable
+          testID="composer_photo_button"
+          onPress={pickPhoto}
+          accessibilityRole="button"
+          accessibilityLabel={t('composerPhotoButton')}
+          style={styles.squareBtn}
+        >
+          <Text style={styles.squareBtnText}>📷 {t('composerPhotoButton')}</Text>
+        </Pressable>
+
+        <Pressable
+          testID="composer_file_button"
+          onPress={pickFile}
+          accessibilityRole="button"
+          accessibilityLabel={t('composerFileButton')}
+          style={styles.squareBtn}
+        >
+          <Text style={styles.squareBtnText}>📎 {t('composerFileButton')}</Text>
+        </Pressable>
+      </View>
     </View>
   );
 });
@@ -241,88 +449,33 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: 10,
-    gap: 8,
+    borderColor: colors.borderStrong,
+    padding: 8,
+    gap: 6,
   },
-  replyLengthRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    backgroundColor: colors.cream,
+  popover: {
+    backgroundColor: colors.mintSoft,
     borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
+    padding: 5,
   },
-  replyLengthLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.muted,
-  },
-  replySegmentGroup: {
-    flexDirection: 'row',
-    backgroundColor: colors.mintSoft,
-    borderRadius: radii.pill,
-    padding: 2,
-    gap: 2,
-  },
-  replySegment: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
-  },
-  replySegmentActive: {
-    backgroundColor: colors.teal,
-  },
-  replySegmentText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.teal,
-  },
-  replySegmentTextActive: {
-    color: colors.white,
-  },
-  replyLengthHint: {
-    marginLeft: 'auto',
-    flexShrink: 1,
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.muted,
-  },
-  emotionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  emotionLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.muted,
-  },
-  mentionHint: {
-    fontSize: 10,
-    color: colors.muted,
-  },
-  chipRow: {
-    gap: 6,
-    paddingRight: 4,
+  popoverRow: {
+    gap: 5,
   },
   emotionChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: colors.mintSoft,
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radii.sm,
+    backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.mint,
   },
   emotionEmoji: {
-    fontSize: 14,
+    fontSize: 13,
   },
   emotionText: {
     fontSize: 11,
@@ -334,8 +487,8 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.borderStrong,
-    padding: 8,
-    gap: 6,
+    padding: 6,
+    gap: 4,
   },
   mentionPanelTitle: {
     fontSize: 10,
@@ -343,19 +496,19 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   mentionRow: {
-    gap: 6,
+    gap: 5,
   },
   mentionChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     backgroundColor: colors.card,
     borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingLeft: 4,
-    paddingRight: 9,
-    paddingVertical: 3,
+    paddingLeft: 3,
+    paddingRight: 8,
+    paddingVertical: 2,
   },
   mentionChipText: {
     fontSize: 12,
@@ -365,32 +518,91 @@ const styles = StyleSheet.create({
   previewBox: {
     backgroundColor: '#F3FAF7',
     borderRadius: radii.sm,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     gap: 2,
     borderWidth: 1,
     borderColor: colors.mint,
   },
   previewText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
     color: colors.teal,
+  },
+  attachRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  attachChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    maxWidth: '100%',
+    backgroundColor: colors.cream,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    paddingLeft: 4,
+    paddingRight: 3,
+    paddingVertical: 3,
+  },
+  attachThumb: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    backgroundColor: colors.mintSoft,
+  },
+  attachChipIcon: {
+    fontSize: 14,
+    marginLeft: 2,
+  },
+  attachChipInfo: {
+    maxWidth: 150,
+  },
+  attachChipName: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  attachChipSize: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: colors.muted,
+  },
+  attachRemoveBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.mintSoft,
+  },
+  attachRemoveText: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: colors.teal,
+  },
+  attachError: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.danger,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: 8,
+    gap: 6,
   },
   input: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 40,
     maxHeight: 96,
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: colors.border,
     backgroundColor: colors.cream,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     fontSize: 14,
     color: colors.text,
     fontFamily: SYSTEM_FONT,
@@ -398,8 +610,8 @@ const styles = StyleSheet.create({
   sendBtn: {
     backgroundColor: colors.teal,
     borderRadius: radii.md,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -407,6 +619,40 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: '800',
     fontSize: 13,
+  },
+  toolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  replyGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  squareBtn: {
+    minHeight: 28,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.mintSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  squareBtnActive: {
+    backgroundColor: colors.teal,
+    borderColor: colors.teal,
+  },
+  squareBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.teal,
+  },
+  squareBtnTextActive: {
+    color: colors.white,
   },
   readOnlyBox: {
     backgroundColor: colors.dangerSoft,

@@ -1,6 +1,7 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
+import { formatFileSize } from '../domain/attachments';
 import { getEmotion } from '../domain/emotions';
 import { MENTION_ALL_TOKENS } from '../domain/mentions';
 import { getMessageTranslation } from '../domain/translation';
@@ -106,11 +107,43 @@ export function MessageBubble({
         </View>
 
         <View style={[styles.bubble, isMine && styles.bubbleMine]}>
-          <MentionText
-            body={message.body}
-            members={members}
-            style={{ fontSize: 14, lineHeight: 20, color: colors.text }}
-          />
+          {message.attachments && message.attachments.length > 0 ? (
+            <View style={styles.attachments} testID="message_attachments">
+              {message.attachments.map((att) =>
+                att.kind === 'image' && att.uri ? (
+                  <View key={att.id} style={styles.attachImageBox} testID={`message_attachment_image_${att.id}`}>
+                    <Image
+                      testID={`message_attachment_image_${att.id}_img`}
+                      source={{ uri: att.uri }}
+                      resizeMode="cover"
+                      accessibilityLabel={att.name}
+                      style={styles.attachImage}
+                    />
+                    <Text style={styles.attachImageName} numberOfLines={1}>
+                      📷 {att.name}
+                    </Text>
+                  </View>
+                ) : (
+                  <View key={att.id} style={styles.attachFileCard} testID={`message_attachment_file_${att.id}`}>
+                    <Text style={styles.attachFileIcon}>📎</Text>
+                    <View style={styles.attachFileInfo}>
+                      <Text style={styles.attachFileName} numberOfLines={1}>
+                        {att.name}
+                      </Text>
+                      <Text style={styles.attachFileSize}>{formatFileSize(att.sizeBytes)}</Text>
+                    </View>
+                  </View>
+                ),
+              )}
+            </View>
+          ) : null}
+          {message.body.trim().length > 0 ? (
+            <MentionText
+              body={message.body}
+              members={members}
+              style={{ fontSize: 14, lineHeight: 20, color: colors.text }}
+            />
+          ) : null}
 
           {view.requested ? (
             view.translated && view.translation ? (
@@ -236,6 +269,56 @@ const styles = StyleSheet.create({
   mention: {
     color: colors.teal,
     fontWeight: '800',
+  },
+  attachments: {
+    gap: 6,
+    marginBottom: 4,
+  },
+  attachImageBox: {
+    gap: 3,
+    alignSelf: 'flex-start',
+  },
+  attachImage: {
+    width: 176,
+    height: 132,
+    borderRadius: radii.md,
+    backgroundColor: colors.mintSoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  attachImageName: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.muted,
+    maxWidth: 176,
+  },
+  attachFileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.cream,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+  },
+  attachFileIcon: {
+    fontSize: 16,
+  },
+  attachFileInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  attachFileName: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  attachFileSize: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.muted,
   },
   translationBox: {
     marginTop: 8,

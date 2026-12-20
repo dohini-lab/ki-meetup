@@ -39,6 +39,18 @@ export interface Member {
 
 export type MessageTranslations = Partial<Record<Locale, string>>;
 
+/** 메시지에 함께 보내는 첨부 (사진 썸네일 · 파일명/크기) */
+export interface MessageAttachment {
+  id: string;
+  kind: 'image' | 'file';
+  name: string;
+  mimeType?: string;
+  /** 바이트. 알 수 없으면 0 */
+  sizeBytes: number;
+  /** 사진 미리보기용 URI (data URI · blob · file URI) */
+  uri?: string;
+}
+
 export interface Message {
   id: string;
   roomId: string;
@@ -50,6 +62,7 @@ export interface Message {
   emotion?: EmotionId;
   mentionedIds?: string[];
   artifactId?: string;
+  attachments?: MessageAttachment[];
   createdAt: string;
   /** 멘션 규칙으로 계산된 응답 대상 (로컬 데모 표시용) */
   responderIds?: string[];

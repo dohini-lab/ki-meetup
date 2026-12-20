@@ -197,6 +197,33 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
     expect(getTrialStatus(state.room.room_created_at, NOW).expired).toBe(true);
   });
 
+  it('메시지 첨부: 사진·파일만으로도 전송되고, 본문·첨부가 모두 비면 전송되지 않는다', () => {
+    const state = fresh();
+    const before = state.messages.length;
+
+    // 빈 본문 + 첨부 없음 → 무시
+    const ignored = roomReducer(state, { type: 'SEND_MESSAGE', text: '   ', locale: 'ko', now: NOW });
+    expect(ignored.messages).toHaveLength(before);
+
+    // 첨부만으로 전송 (사진 + 파일)
+    const attachments = [
+      { id: 'att_1', kind: 'image' as const, name: 'cat.png', mimeType: 'image/png', sizeBytes: 2048, uri: 'data:image/png;base64,AAAA' },
+      { id: 'att_2', kind: 'file' as const, name: '기획서.pdf', mimeType: 'application/pdf', sizeBytes: 15360 },
+    ];
+    const next = roomReducer(state, {
+      type: 'SEND_MESSAGE',
+      text: '',
+      locale: 'ko',
+      attachments,
+      now: NOW,
+      withDemoReplies: false,
+    });
+    expect(next.messages).toHaveLength(before + 1);
+    const sent = next.messages[next.messages.length - 1]!;
+    expect(sent.body).toBe('');
+    expect(sent.attachments).toEqual(attachments);
+  });
+
   it('데모 초기화: 대화·멤버는 되돌리고 배경·번역·방 제목 설정은 유지', () => {
     let state = fresh();
     state = roomReducer(state, { type: 'SET_BACKGROUND', patch: { fontId: 'montserrat' } });

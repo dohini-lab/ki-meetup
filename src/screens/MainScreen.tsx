@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -85,6 +85,27 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
   const now = useNow(30000);
   const composerRef = useRef<ComposerHandle>(null);
   const chatScrollRef = useRef<ScrollViewInstance>(null);
+
+  // 새 메시지가 추가되면(전송 직후 자판이 내려가는 동안 포함) 최신 말풍선이 맨 아래로 보이게 스크롤
+  const messageCount = messages.length;
+  useEffect(() => {
+    const scrollToEnd = () => {
+      const node = chatScrollRef.current;
+      if (!node || typeof node.scrollToEnd !== 'function') return;
+      try {
+        node.scrollToEnd({ animated: true });
+      } catch {
+        // 테스트·비스크롤 환경에서는 무시
+      }
+    };
+    scrollToEnd();
+    const afterDismiss = setTimeout(scrollToEnd, 120);
+    const afterKeyboard = setTimeout(scrollToEnd, 340); // iOS 키보드 내려가는 애니메이션 뒤 한 번 더
+    return () => {
+      clearTimeout(afterDismiss);
+      clearTimeout(afterKeyboard);
+    };
+  }, [messageCount]);
 
   const [tab, setTab] = useState<MainTab>(initialTab);
   const [artifactCollapsed, setArtifactCollapsed] = useState(false);
@@ -957,7 +978,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
     paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingTop: 6,
+    paddingBottom: 8,
   },
 });

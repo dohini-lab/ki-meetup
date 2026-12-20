@@ -9,12 +9,16 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { imagePickerMock, clipboardMock } = vi.hoisted(() => ({
+const { imagePickerMock, clipboardMock, pickFileMock } = vi.hoisted(() => ({
   imagePickerMock: vi.fn(async () => ({ canceled: true }) as {
     canceled: boolean;
-    assets?: { uri: string }[];
+    assets?: { uri: string; fileName?: string; fileSize?: number; mimeType?: string }[];
   }),
   clipboardMock: vi.fn(async () => true),
+  pickFileMock: vi.fn(async () => ({ status: 'canceled' }) as
+    | { status: 'picked'; file: { name: string; mimeType?: string; sizeBytes: number; uri?: string } }
+    | { status: 'canceled' }
+    | { status: 'unsupported' }),
 }));
 
 vi.mock('../../domain/fontAssets', () => ({
@@ -24,6 +28,7 @@ vi.mock('../../domain/fontAssets', () => ({
 }));
 vi.mock('expo-image-picker', () => ({ launchImageLibraryAsync: imagePickerMock }));
 vi.mock('expo-clipboard', () => ({ setStringAsync: clipboardMock }));
+vi.mock('../../lib/attachFile', () => ({ pickFileFromDevice: pickFileMock, isFilePickerSupported: () => true }));
 
 import { I18nProvider, LOCALE_NAMES } from '../../i18n';
 import { DICTIONARIES } from '../../i18n/locales';
@@ -86,6 +91,8 @@ afterEach(() => {
   document.body.innerHTML = '';
   imagePickerMock.mockReset();
   imagePickerMock.mockImplementation(async () => ({ canceled: true }));
+  pickFileMock.mockReset();
+  pickFileMock.mockImplementation(async () => ({ status: 'canceled' }));
   clipboardMock.mockClear();
 });
 
@@ -703,23 +710,27 @@ describe('DOM 통합 7 — @멘션 자동완성·라우팅과 샌드박스 바�
 // ---------------------------------------------------------------------------
 
 describe('DOM 통합 8 — 답변 길이 선택 (절약형 / 일반형)', () => {
-  it('입력창 상단 토글과 설정에서 길이를 고르면 로컬 데모 응답이 그 길이로 생성된다', async () => {
+  it('글쓰기 박스 툴바 토글과 설정에서 길이를 고르면 로컬 데모 응답이 그 길이로 생성된다', async () => {
     mount(freshState(), 'ko');
     await settle();
     await openChatTab();
 
-    // 기본은 일반형
+    // 기본은 일반형 — 길이 토글은 글쓰기 박스 내부 하단 툴바에 있다
     expect(tid('composer_reply_length')).not.toBeNull();
     expect(tid('composer_reply_concise')).not.toBeNull();
     expect(tid('composer_reply_normal')).not.toBeNull();
+    expect(mustTid('composer').contains(mustTid('composer_reply_length'))).toBe(true);
+    expect(mustTid('composer').contains(mustTid('composer_toolbar'))).toBe(true);
     expect(tid('composer_reply_length')!.textContent).toContain(DICTIONARIES.ko.replyLengthConcise);
     expect(tid('composer_reply_length')!.textContent).toContain(DICTIONARIES.ko.replyLengthNormal);
-    expect(bodyText()).toContain(DICTIONARIES.ko.replyLengthNormalHint);
+    expect(mustTid('composer_reply_normal').getAttribute('aria-checked')).toBe('true');
+    expect(mustTid('composer_reply_concise').getAttribute('aria-checked')).toBe('false');
 
-    // 입력창 상단 토글에서 절약형 선택
+    // 글쓰기 박스 하단 툴바에서 절약형 선택
     clickTid('composer_reply_concise');
     await settle();
-    expect(bodyText()).toContain(DICTIONARIES.ko.replyLengthConciseHint);
+    expect(mustTid('composer_reply_concise').getAttribute('aria-checked')).toBe('true');
+    expect(mustTid('composer_reply_normal').getAttribute('aria-checked')).toBe('false');
 
     const concisePrompt = '@키래 한 줄로 알려줘';
     typeInto(mustTid<HTMLTextAreaElement>('composer_input'), concisePrompt);
@@ -742,7 +753,8 @@ describe('DOM 통합 8 — 답변 길이 선택 (절약형 / 일반형)', () => 
     await settle();
     await finishModalExit('settings_modal');
     expect(tid('settings_modal')).toBeNull();
-    expect(bodyText()).toContain(DICTIONARIES.ko.replyLengthNormalHint);
+    expect(mustTid('composer_reply_normal').getAttribute('aria-checked')).toBe('true');
+    expect(mustTid('composer_reply_concise').getAttribute('aria-checked')).toBe('false');
 
     // 일반형 응답은 같은 발화에서 절약형보다 긴 보통 길이로 생성된다
     const normalPrompt = '@뮤즈 자세히 알려줘';
@@ -752,5 +764,194 @@ describe('DOM 통합 8 — 답변 길이 선택 (절약형 / 일반형)', () => 
     const normalReply = generateDemoReply({ prompt: normalPrompt, locale: 'ko', length: 'normal', turn: 0 });
     expect(bodyText()).toContain(normalReply);
     expect(normalReply.length).toBeGreaterThan(conciseReply.length);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 9 — 컴팩트 글쓰기 박스: 네모 툴바(감정 팝오버·멘션·사진·파일 첨부)
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 9 — 컴팩트 글쓰기 박스: 감정 팝오버·멘션 버튼·사진/파일 첨부', () => {
+  it('툴바 버튼이 글쓰기 박스 안에 있고, 감정 팝오버·@멘션 버튼·사진/파일 첨부 칩이 동작한다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+
+    // 1) 하나의 둥근 글쓰기 박스 안에 입력칸·전송·하단 툴바(답변 길이·감정·멘션·사진·파일)가 모두 들어 있다
+    const composer = mustTid('composer');
+    for (const id of [
+      'composer_input',
+      'composer_send',
+      'composer_toolbar',
+      'composer_reply_concise',
+      'composer_reply_normal',
+      'composer_emotion_button',
+      'composer_mention_button',
+      'composer_photo_button',
+      'composer_file_button',
+    ]) {
+      expect(composer.contains(mustTid(id)), id).toBe(true);
+    }
+    // 감정 팝오버는 닫힌 상태
+    expect(tid('composer_emotion_popover')).toBeNull();
+    expect(mustTid('composer_emotion_button').textContent).toContain('😄');
+    expect(mustTid('composer_emotion_button').textContent).toContain(DICTIONARIES.ko.composerEmotionButton);
+    expect(mustTid('composer_mention_button').textContent).toContain('@');
+    expect(mustTid('composer_photo_button').textContent).toContain('📷');
+    expect(mustTid('composer_file_button').textContent).toContain('📎');
+
+    // 2) 감정 버튼 → 바로 위에 6종 감정 팝오버가 열리고, 고르면 버튼에 반영 + 팝오버 닫힘
+    clickTid('composer_emotion_button');
+    await settle();
+    const popover = mustTid('composer_emotion_popover');
+    for (const em of ['happy', 'thinking', 'fire', 'laugh', 'touched', 'sleepy'] as const) {
+      expect(tid(`composer_emotion_${em}`), em).not.toBeNull();
+      expect(popover.textContent).toContain(DICTIONARIES.ko[`emotion_${em}`]);
+    }
+    clickTid('composer_emotion_fire');
+    await settle();
+    expect(tid('composer_emotion_popover')).toBeNull();
+    expect(mustTid('composer_emotion_button').textContent).toContain('🔥');
+    expect(mustTid('composer_emotion_button').textContent).toContain(DICTIONARIES.ko.emotion_fire);
+
+    typeInto(mustTid<HTMLTextAreaElement>('composer_input'), '오늘도 화이팅');
+    clickTid('composer_send');
+    await settle();
+    expect(bodyText()).toContain('오늘도 화이팅');
+    // 말풍선에 선택한 감정 배지가 붙는다 (aria-label = 감정 이름)
+    expect(document.querySelector('[aria-label="열일"]')).not.toBeNull();
+
+    // 3) @ 멘션 버튼 → 입력 끝에 '@'가 들어가고 참여자 목록이 열린다
+    clickTid('composer_mention_button');
+    await settle();
+    expect(mustTid<HTMLTextAreaElement>('composer_input').value).toBe('@');
+    expect(tid('mention_panel')).not.toBeNull();
+    expect(tid('mention_panel')!.textContent).toContain('@전체');
+
+    // 후보를 고르면 기존 자동완성처럼 치환된다
+    const kiraeChip = Array.from(mustTid('mention_panel').querySelectorAll('[role="button"]')).find((el) =>
+      (el.textContent ?? '').includes('@키래'),
+    );
+    click(kiraeChip);
+    await settle();
+    expect(mustTid<HTMLTextAreaElement>('composer_input').value).toBe('@키래 ');
+    expect(tid('mention_panel')).toBeNull();
+
+    // 4) 📷 사진 첨부 — 고르면 입력창 안에 썸네일 칩, 전송하면 말풍선에 이미지 첨부 표시
+    imagePickerMock.mockResolvedValueOnce({
+      canceled: false,
+      assets: [{ uri: 'data:image/png;base64,AAAA', fileName: 'cat.png', fileSize: 2048, mimeType: 'image/png' }],
+    });
+    clickTid('composer_photo_button');
+    await settle();
+    expect(imagePickerMock).toHaveBeenCalledTimes(1);
+    const chips = mustTid('composer_attachment_chips');
+    expect(chips.textContent).toContain('cat.png');
+    expect(chips.textContent).toContain(DICTIONARIES.ko.attachmentPhotoLabel);
+    expect(chips.querySelector('[data-testid^="composer_attachment_thumb_"]')).not.toBeNull();
+    expect(mustTid('composer').contains(chips)).toBe(true);
+    // 사진만 붙여도 전송할 수 있다 (본문은 '@키래' 그대로)
+    typeInto(mustTid<HTMLTextAreaElement>('composer_input'), '@키래 사진 확인해줘');
+    clickTid('composer_send');
+    await settle();
+    expect(tid('composer_attachment_chips')).toBeNull();
+    expect(document.querySelector('[data-testid^="message_attachment_image_"]')).not.toBeNull();
+    expect(bodyText()).toContain('📷 cat.png');
+    expect(bodyText()).toContain('사진 확인해줘');
+    expect(bodyText()).toContain('응답 대상: 키래');
+
+    // 5) 📎 파일 첨부 — 파일명·크기 칩, ✕로 지우기, 전송하면 말풍선에 파일 첨부 카드
+    pickFileMock.mockResolvedValueOnce({
+      status: 'picked',
+      file: { name: '기획서.pdf', mimeType: 'application/pdf', sizeBytes: 15360 },
+    });
+    clickTid('composer_file_button');
+    await settle();
+    expect(pickFileMock).toHaveBeenCalledTimes(1);
+    expect(mustTid('composer_attachment_chips').textContent).toContain('기획서.pdf');
+    expect(mustTid('composer_attachment_chips').textContent).toContain('15 KB');
+    const removeBtn = document.querySelector('[data-testid^="composer_attachment_remove_"]') as HTMLElement | null;
+    expect(removeBtn).not.toBeNull();
+    click(removeBtn);
+    await settle();
+    expect(tid('composer_attachment_chips')).toBeNull();
+
+    // 다시 고르고 첨부만으로 전송 (본문 비어 있어도 전송 가능)
+    pickFileMock.mockResolvedValueOnce({
+      status: 'picked',
+      file: { name: '기획서.pdf', mimeType: 'application/pdf', sizeBytes: 15360 },
+    });
+    clickTid('composer_file_button');
+    await settle();
+    expect(mustTid<HTMLTextAreaElement>('composer_input').value).toBe('');
+    clickTid('composer_send');
+    await settle();
+    expect(tid('composer_attachment_chips')).toBeNull();
+    const fileCard = document.querySelector('[data-testid^="message_attachment_file_"]') as HTMLElement | null;
+    expect(fileCard).not.toBeNull();
+    expect(fileCard!.textContent).toContain('📎');
+    expect(fileCard!.textContent).toContain('기획서.pdf');
+    expect(fileCard!.textContent).toContain('15 KB');
+
+    // 6) 파일 선택이 지원되지 않는 기기(네이티브 기본 구현)에서는 안내 문구가 뜬다
+    pickFileMock.mockResolvedValueOnce({ status: 'unsupported' });
+    clickTid('composer_file_button');
+    await settle();
+    expect(mustTid('composer_attach_error').textContent).toContain(DICTIONARIES.ko.composerFileUnsupported);
+    expect(tid('composer_attachment_chips')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 10 — 전송 후 자판 내려감(blur + Keyboard.dismiss)과 최신 말풍선 스크롤
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 10 — 전송 직후 자판이 내려가고 최신 말풍선으로 스크롤된다', () => {
+  it('전송 버튼을 누르면 입력창이 blur되고 포커스가 풀리며, 새 말풍선이 목록 맨 끝에 붙는다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+
+    const input = mustTid<HTMLTextAreaElement>('composer_input');
+    // @멘션 버튼은 입력창에 포커스를 준다 → 자판이 올라와 있는 상태
+    clickTid('composer_mention_button');
+    await settle();
+    expect(document.activeElement).toBe(input);
+    const blurSpy = vi.spyOn(input, 'blur');
+
+    typeInto(input, '@키래 자판 좀 내려가');
+    clickTid('composer_send');
+    await settle();
+
+    // 전송 직후 blur 호출 + 포커스 해제 (모바일 사파리·네이티브 자판 내려감)
+    expect(blurSpy).toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(input);
+    expect(input.value).toBe('');
+
+    // 새 말풍선이 추가되고 메시지 목록의 마지막 말풍선으로 붙는다
+    const list = mustTid('chat_message_list');
+    expect(list.textContent).toContain('@키래 자판 좀 내려가');
+    const bubbles = list.querySelectorAll('[data-testid="message_avatar"]');
+    const lastRow = bubbles[bubbles.length - 1]?.parentElement?.parentElement as HTMLElement | null;
+    expect(lastRow?.textContent).toContain(DICTIONARIES.ko.sentResponders.replace('{names}', '키래'));
+
+    // 첨부만 보낸 경우에도 blur가 호출된다
+    clickTid('composer_mention_button');
+    await settle();
+    expect(document.activeElement).toBe(input);
+    const blurSpy2 = vi.spyOn(input, 'blur');
+    pickFileMock.mockResolvedValueOnce({
+      status: 'picked',
+      file: { name: '메모.txt', mimeType: 'text/plain', sizeBytes: 12 },
+    });
+    clickTid('composer_file_button');
+    await settle();
+    clickTid('composer_send');
+    await settle();
+    expect(blurSpy2).toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(input);
+
+    blurSpy.mockRestore();
+    blurSpy2.mockRestore();
   });
 });

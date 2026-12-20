@@ -19,6 +19,7 @@ import type {
   Locale,
   Member,
   Message,
+  MessageAttachment,
   ReplyLength,
   Room,
 } from '../domain/types';
@@ -37,6 +38,8 @@ export type RoomAction =
       text: string;
       locale: Locale;
       emotion?: EmotionId;
+      /** 사진 · 파일 첨부 (본문이 비어 있어도 첨부만으로 전송 가능) */
+      attachments?: MessageAttachment[];
       now: number;
       /** true면 응답 대상 대화 AI들의 로컬 데모 응답을 같은 턴에 함께 생성한다 */
       withDemoReplies?: boolean;
@@ -82,7 +85,8 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
   switch (action.type) {
     case 'SEND_MESSAGE': {
       const text = action.text.trim();
-      if (!text) return state;
+      const attachments = action.attachments && action.attachments.length > 0 ? action.attachments : undefined;
+      if (!text && !attachments) return state;
       const trial = getTrialStatus(state.room.room_created_at, action.now);
       if (trial.expired) return state; // 72시간 만료 후 읽기 전용
 
@@ -96,6 +100,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
         body: text,
         originalLang: action.locale,
         emotion: action.emotion,
+        attachments,
         mentionedIds: parsed.memberIds,
         responderIds: result.responderIds,
         respondMode: result.mode,
@@ -117,7 +122,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
             roomId: state.room.id,
             memberId: responderId,
             body: generateDemoReply({
-              prompt: text,
+              prompt: text || attachments?.[0]?.name || '',
               locale: action.locale,
               length: state.room.replyLength,
               turn: index,
@@ -271,7 +276,7 @@ export interface RoomContextValue {
   me: Member;
   trial: TrialStatus;
   dispatch: React.Dispatch<RoomAction>;
-  sendMessage: (text: string, locale: Locale, emotion?: EmotionId) => void;
+  sendMessage: (text: string, locale: Locale, emotion?: EmotionId, attachments?: MessageAttachment[]) => void;
   setEmotion: (memberId: string, emotion: EmotionId) => void;
   addMember: (member: Member) => boolean;
   removeMember: (memberId: string) => void;
@@ -300,9 +305,12 @@ export function RoomProvider({
     [state.room.room_created_at, now],
   );
 
-  const sendMessage = useCallback((text: string, locale: Locale, emotion?: EmotionId) => {
-    dispatch({ type: 'SEND_MESSAGE', text, locale, emotion, now: Date.now(), withDemoReplies: true });
-  }, []);
+  const sendMessage = useCallback(
+    (text: string, locale: Locale, emotion?: EmotionId, attachments?: MessageAttachment[]) => {
+      dispatch({ type: 'SEND_MESSAGE', text, locale, emotion, attachments, now: Date.now(), withDemoReplies: true });
+    },
+    [],
+  );
 
   const setEmotion = useCallback((memberId: string, emotion: EmotionId) => {
     dispatch({ type: 'SET_EMOTION', memberId, emotion });
