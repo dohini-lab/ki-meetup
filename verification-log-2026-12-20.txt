@@ -212,3 +212,26 @@ visibilitychange(visible) -> calls: [[0,0]]  pageshow -> [[0,0]]  focus -> [[0,0
 app_bar flexShrink=0 · tab_bar flexShrink=0 · tab_content flexGrow=1 minHeight=0 · composer dock flexShrink=0
 $ 원격 Chrome 실브라우저 (배포 URL ?demo=1, 390x844 iframe)
 app_bar top 0 bottom 51 flexShrink 0 paddingTop 0px(env=0) · tab_bar top 51 bottom 103 · tab_content top 103 bottom 844 flexGrow 1 flexBasis 0% minHeight 0 overflowY auto · scrollW 390 = clientW 390
+
+=== date: 2026-12-20 12:16:10 UTC ===
+
+=== npx tsc --noEmit ===
+tsc exit: 0
+
+=== npx vitest run ===
+
+[2m Test Files [22m [1m[32m35 passed[39m[22m[90m (35)[39m
+[2m      Tests [22m [1m[32m345 passed[39m[22m[90m (345)[39m
+[2m   Start at [22m 21:16:17
+[2m   Duration [22m 8.16s[2m (transform 1.85s, setup 0ms, import 5.80s, tests 10.95s, environment 4.01s)[22m
+
+
+=== dist bundle ===
+total 1000
+drwxr-xr-x 2 1000 1000   4096 Dec 20 21:13 .
+drwxr-xr-x 3 1000 1000   4096 Dec 20 21:13 ..
+-rw-r--r-- 1 1000 1000 729845 Dec 20 21:13 index-7d9c46127ca80d853750cadcf3a05c0c.js
+-rw-r--r-- 1 1000 1000 281510 Dec 20 21:13 index-b2a5f154b3f1e24d75176b52eee27550.js
+index-7d9c46127ca80d853750cadcf3a05c0c.js
+position fixed count: 4
+100dvh count: 0
