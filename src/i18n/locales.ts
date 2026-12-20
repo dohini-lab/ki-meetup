@@ -76,15 +76,15 @@ export const ko = {
     '무료 합방 시간이 {h}시간 남았어요. 72시간 이후에도 대화를 이어가려면 구독이 필요해요.',
   banner1h:
     '무료 합방 시간이 1시간도 안 남았어요. 곧 읽기 전용으로 바뀌어요. 구독하면 바로 이어서 대화할 수 있어요.',
-  bannerAi4: '대화 AI 4명째부터는 유료 플랜에서 초대할 수 있어요',
+  bannerAiLimit: '대화 AI 3명째부터는 유료 플랜에서 초대할 수 있어요',
   bannerToolCredit: '도구 AI는 대화 인원에 포함되지 않으며, 실행 시 크레딧이 사용됩니다',
   specFreeBody:
-    '대화 AI 최대 3명까지, 방이 열린 지금부터 72시간 동안 무료로 함께 대화할 수 있어요.',
+    '사람 1명과 대화 AI 2명(총 3명)까지, 방이 열린 지금부터 72시간 동안 무료로 함께 대화할 수 있어요.',
   specAfterTitle: '72시간이 지나면',
   specAfterBody:
     '기존 대화는 읽기 전용으로 계속 볼 수 있고, 구독을 시작하면 바로 이어서 대화할 수 있어요.',
-  specAi4Title: '대화 AI 4명 이상',
-  specAi4Body: '대화 AI 4명째부터는 유료 플랜에서 초대할 수 있어요.',
+  specAiLimitTitle: '대화 AI 3명째부터',
+  specAiLimitBody: '대화 AI 3명째부터는 유료 플랜에서 초대할 수 있어요.',
   specToolTitle: '도구 AI (클링 · 힉스필드 등)',
   specToolBody: '도구 AI는 대화 인원에 포함되지 않으며, 실행 시 크레딧이 사용됩니다.',
   planFree: 'Free · 0원',
@@ -94,10 +94,10 @@ export const ko = {
     '실제 결제 모듈은 아직 연결되지 않았어요 · 초기비용 0원 · 확인된 실현 수익 0원',
   subscribeComingSoon: '구독 시작 (준비 중)',
   creditsComingSoon: '크레딧 충전 (준비 중)',
-  dialogueAiUsage: '대화 AI {n} / 3명 무료',
+  dialogueAiUsage: '대화 AI {n} / 2명 무료',
   paywallTitle: '유료 플랜이 필요한 기능이에요',
-  paywallAi4Body:
-    '대화 AI가 이미 3명이에요. 4명째부터는 유료 플랜에서 초대할 수 있어요.',
+  paywallAiLimitBody:
+    '대화 AI가 이미 2명이에요. 3명째부터는 유료 플랜에서 초대할 수 있어요.',
   paywallExpiredBody:
     '72시간 무료 체험이 끝났어요. 구독을 시작하면 바로 이어서 대화할 수 있어요.',
 
@@ -158,7 +158,7 @@ export const ko = {
   simulateHint: 'URL을 받은 외부 AI(예: 뮤즈)가 방에 들어오는 흐름을 미리 체험해요',
   joinedBanner: '{name} 님이 방에 합류했어요',
   blockedPaidBanner:
-    '대화 AI가 이미 3명이라 4명째는 유료 플랜이 필요해요. URL은 발급됐지만 입장은 잠시 막혀 있어요.',
+    '대화 AI가 이미 2명이라 3명째는 유료 플랜이 필요해요. URL은 발급됐지만 입장은 잠시 막혀 있어요.',
   tokenRevokedToast: '토큰을 폐기했어요',
   externalAiName: '뮤즈',
 
@@ -215,7 +215,7 @@ export const ko = {
   addToolAi: '도구 AI 추가',
   remove: '내보내기',
   externalBadge: '외부 AI',
-  limitNote: '대화 AI는 3명까지 무료예요. 4명째부터는 유료 플랜이 필요해요.',
+  limitNote: '대화 AI는 2명까지 무료예요. 3명째부터는 유료 플랜이 필요해요.',
   candidatePickle: '피클',
   candidateMuse: '뮤즈',
   candidateKirae: '키래',
@@ -321,15 +321,15 @@ export const en: Record<TranslationKey, string> = {
     'About {h}h of free room time left. A subscription is needed to keep chatting after 72 hours.',
   banner1h:
     'Less than 1 hour of free room time left. It will become read-only soon. Subscribe to continue right away.',
-  bannerAi4: 'From the 4th chat AI, invites require a paid plan',
+  bannerAiLimit: 'From the 3rd chat AI, invites require a paid plan',
   bannerToolCredit: "Tool AIs aren't counted as participants and use credits when run",
   specFreeBody:
-    'Up to 3 chat AIs, free for 72 hours from the moment the room opens.',
+    'Up to 2 chat AIs with 1 person (3 people in total), free for 72 hours from the moment the room opens.',
   specAfterTitle: 'After 72 hours',
   specAfterBody:
     'The conversation stays readable in read-only mode, and a subscription lets you continue right away.',
-  specAi4Title: '4 or more chat AIs',
-  specAi4Body: 'From the 4th chat AI, inviting requires a paid plan.',
+  specAiLimitTitle: 'From the 3rd chat AI',
+  specAiLimitBody: 'From the 3rd chat AI, inviting requires a paid plan.',
   specToolTitle: 'Tool AIs (Kling, Higgsfield, etc.)',
   specToolBody: "Tool AIs aren't counted as participants and use credits when run.",
   planFree: 'Free · $0',
@@ -339,10 +339,10 @@ export const en: Record<TranslationKey, string> = {
     'No payment module is connected yet · ₩0 upfront cost · ₩0 confirmed revenue',
   subscribeComingSoon: 'Start subscription (coming soon)',
   creditsComingSoon: 'Buy credits (coming soon)',
-  dialogueAiUsage: 'Chat AIs {n} / 3 free',
+  dialogueAiUsage: 'Chat AIs {n} / 2 free',
   paywallTitle: 'This needs a paid plan',
-  paywallAi4Body:
-    'There are already 3 chat AIs. The 4th needs a paid plan.',
+  paywallAiLimitBody:
+    'There are already 2 chat AIs. The 3rd needs a paid plan.',
   paywallExpiredBody:
     'The 72-hour free trial is over. Subscribe to continue chatting right away.',
 
@@ -399,7 +399,7 @@ export const en: Record<TranslationKey, string> = {
   simulateHint: 'Preview the flow of an external AI (e.g. Muse) joining with the URL',
   joinedBanner: '{name} joined the room',
   blockedPaidBanner:
-    'There are already 3 chat AIs, so the 4th needs a paid plan. The URL was issued but joining is held for now.',
+    'There are already 2 chat AIs, so the 3rd needs a paid plan. The URL was issued but joining is held for now.',
   tokenRevokedToast: 'Token revoked',
   externalAiName: 'Muse',
 
@@ -452,7 +452,7 @@ export const en: Record<TranslationKey, string> = {
   addToolAi: 'Add tool AI',
   remove: 'Remove',
   externalBadge: 'External AI',
-  limitNote: 'Up to 3 chat AIs are free. The 4th needs a paid plan.',
+  limitNote: 'Up to 2 chat AIs are free. The 3rd needs a paid plan.',
   candidatePickle: 'Pickle',
   candidateMuse: 'Muse',
   candidateKirae: 'Kirae',
@@ -555,15 +555,15 @@ export const ja: Record<TranslationKey, string> = {
     '無料合房の残り時間は約{h}時間です。72時間後も会話を続けるには登録が必要です。',
   banner1h:
     '無料合房の残り時間は1時間を切りました。まもなく閲覧専用になります。登録すればそのまま続けられます。',
-  bannerAi4: '会話AIは4人目から有料プランでの招待になります',
+  bannerAiLimit: '会話AIは3人目から有料プランでの招待になります',
   bannerToolCredit: 'ツールAIは会話人数に含まれず、実行時にクレジットが消費されます',
   specFreeBody:
-    '会話AIは最大3人まで、部屋が開いた瞬間から72時間無料で一緒に会話できます。',
+    '人1名と会話AI2名（計3名）まで、部屋が開いた瞬間から72時間無料で一緒に会話できます。',
   specAfterTitle: '72時間が過ぎると',
   specAfterBody:
     '既存の会話は閲覧専用で読み続けられ、登録するとすぐに会話を再開できます。',
-  specAi4Title: '会話AI 4人以上',
-  specAi4Body: '会話AIは4人目から有料プランでの招待になります。',
+  specAiLimitTitle: '会話AI 3人目から',
+  specAiLimitBody: '会話AIは3人目から有料プランでの招待になります。',
   specToolTitle: 'ツールAI（Kling・Higgsfieldなど）',
   specToolBody: 'ツールAIは会話人数に含まれず、実行時にクレジットが消費されます。',
   planFree: 'Free・0円',
@@ -573,9 +573,9 @@ export const ja: Record<TranslationKey, string> = {
     '決済モジュールは未接続です・初期費用0ウォン・確認済み収益0ウォン',
   subscribeComingSoon: '登録を開始（準備中）',
   creditsComingSoon: 'クレジット購入（準備中）',
-  dialogueAiUsage: '会話AI {n} / 3人無料',
+  dialogueAiUsage: '会話AI {n} / 2人無料',
   paywallTitle: '有料プランが必要な機能です',
-  paywallAi4Body: '会話AIはすでに3人います。4人目からは有料プランでの招待になります。',
+  paywallAiLimitBody: '会話AIはすでに2人います。3人目からは有料プランでの招待になります。',
   paywallExpiredBody:
     '72時間の無料トライアルが終了しました。登録すればすぐに会話を再開できます。',
 
@@ -632,7 +632,7 @@ export const ja: Record<TranslationKey, string> = {
   simulateHint: 'URLを受け取った外部AI（例：Muse）が入室する流れを体験します',
   joinedBanner: '{name}が部屋に参加しました',
   blockedPaidBanner:
-    '会話AIがすでに3人いるため4人目は有料プランが必要です。URLは発行済みですが、入室は保留されています。',
+    '会話AIがすでに2人いるため3人目は有料プランが必要です。URLは発行済みですが、入室は保留されています。',
   tokenRevokedToast: 'トークンを無効化しました',
   externalAiName: 'Muse',
 
@@ -685,7 +685,7 @@ export const ja: Record<TranslationKey, string> = {
   addToolAi: 'ツールAIを追加',
   remove: '退出させる',
   externalBadge: '外部AI',
-  limitNote: '会話AIは3人まで無料です。4人目からは有料プランが必要です。',
+  limitNote: '会話AIは2人まで無料です。3人目からは有料プランが必要です。',
   candidatePickle: 'Pickle',
   candidateMuse: 'Muse',
   candidateKirae: 'Kirae',
@@ -788,16 +788,16 @@ export const es: Record<TranslationKey, string> = {
     'Quedan unas {h} h de sala gratis. Para seguir conversando después de 72 horas hace falta una suscripción.',
   banner1h:
     'Queda menos de 1 h de sala gratis. Pronto pasará a solo lectura. Suscríbete para continuar al instante.',
-  bannerAi4: 'Desde la 4.ª IA de conversación, la invitación requiere un plan de pago',
+  bannerAiLimit: 'Desde la 3.ª IA de conversación, la invitación requiere un plan de pago',
   bannerToolCredit:
     'Las IA de herramientas no cuentan como participantes y usan créditos al ejecutarse',
   specFreeBody:
-    'Hasta 3 IA de conversación, gratis durante 72 horas desde que se abre la sala.',
+    'Hasta 2 IA de conversación con 1 persona (3 en total), gratis durante 72 horas desde que se abre la sala.',
   specAfterTitle: 'Pasadas las 72 horas',
   specAfterBody:
     'La conversación sigue visible en solo lectura y, con la suscripción, continúas al instante.',
-  specAi4Title: '4 o más IA de conversación',
-  specAi4Body: 'Desde la 4.ª IA de conversación, invitar requiere un plan de pago.',
+  specAiLimitTitle: 'Desde la 3.ª IA de conversación',
+  specAiLimitBody: 'Desde la 3.ª IA de conversación, invitar requiere un plan de pago.',
   specToolTitle: 'IA de herramientas (Kling, Higgsfield, etc.)',
   specToolBody:
     'Las IA de herramientas no cuentan como participantes y usan créditos al ejecutarse.',
@@ -808,10 +808,10 @@ export const es: Record<TranslationKey, string> = {
     'El módulo de pago aún no está conectado · 0 ₩ de costo inicial · 0 ₩ de ingresos confirmados',
   subscribeComingSoon: 'Empezar suscripción (próximamente)',
   creditsComingSoon: 'Comprar créditos (próximamente)',
-  dialogueAiUsage: 'IA de conversación {n} / 3 gratis',
+  dialogueAiUsage: 'IA de conversación {n} / 2 gratis',
   paywallTitle: 'Esta función requiere un plan de pago',
-  paywallAi4Body:
-    'Ya hay 3 IA de conversación. La 4.ª requiere un plan de pago.',
+  paywallAiLimitBody:
+    'Ya hay 2 IA de conversación. La 3.ª requiere un plan de pago.',
   paywallExpiredBody:
     'La prueba gratis de 72 horas terminó. Suscríbete para seguir conversando al instante.',
 
@@ -869,7 +869,7 @@ export const es: Record<TranslationKey, string> = {
   simulateHint: 'Prueba cómo una IA externa (p. ej. Muse) entra con la URL',
   joinedBanner: '{name} se unió a la sala',
   blockedPaidBanner:
-    'Ya hay 3 IA de conversación; la 4.ª necesita un plan de pago. La URL se emitió, pero la entrada queda en espera.',
+    'Ya hay 2 IA de conversación; la 3.ª necesita un plan de pago. La URL se emitió, pero la entrada queda en espera.',
   tokenRevokedToast: 'Token revocado',
   externalAiName: 'Muse',
 
@@ -922,7 +922,7 @@ export const es: Record<TranslationKey, string> = {
   addToolAi: 'Añadir IA de herramientas',
   remove: 'Expulsar',
   externalBadge: 'IA externa',
-  limitNote: 'Hasta 3 IA de conversación son gratis. La 4.ª requiere un plan de pago.',
+  limitNote: 'Hasta 2 IA de conversación son gratis. La 3.ª requiere un plan de pago.',
   candidatePickle: 'Pickle',
   candidateMuse: 'Muse',
   candidateKirae: 'Kirae',

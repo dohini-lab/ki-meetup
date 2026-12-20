@@ -53,13 +53,13 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', (
     // 요금·72시간 카운팅
     expect(html).toContain(DICTIONARIES.ko.timerLabel);
     expect(html).toMatch(/2[01]시간 \d+분 \d+초 남음/);
-    expect(html).toContain(DICTIONARIES.ko.dialogueAiUsage.replace('{n}', '3'));
+    expect(html).toContain(DICTIONARIES.ko.dialogueAiUsage.replace('{n}', '2'));
     expect(html).toMatch(/무료 합방 시간이 2[01]시간 남았어요/);
     // 방 제목 · 초대
     expect(html).toContain('data-testid="room_title_text"');
     expect(html).toContain(DICTIONARIES.ko.invite);
-    // 참여자: 사람 2 + 대화 AI 3 + 도구 AI 2
-    for (const name of ['김키위', '민지', '피클', '뮤즈', '키래', '클링', '힉스필드']) {
+    // 참여자: 사람 2 + 대화 AI 2(무료 한도) + 도구 AI 2
+    for (const name of ['김키위', '민지', '피클', '키래', '클링', '힉스필드']) {
       expect(html).toContain(name);
     }
     expect(html).toContain(DICTIONARIES.ko.roleHuman);

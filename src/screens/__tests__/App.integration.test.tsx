@@ -53,7 +53,7 @@ function freshState(ageMs: number = DEFAULT_AGE_MS): RoomState {
 /** 대화 AI·도구 AI를 모두 뺀 갓 개설한 방 (사람 2명) */
 function newRoomState(): RoomState {
   let state = initRoomState(Date.now(), 0);
-  for (const id of ['ai_pickle', 'ai_muse', 'ai_kirae', 'tool_kling', 'tool_higgsfield']) {
+  for (const id of ['ai_pickle', 'ai_kirae', 'tool_kling', 'tool_higgsfield']) {
     state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: id });
   }
   return state;
@@ -179,54 +179,60 @@ async function finishModalExit(testId: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 시나리오 1 — 방 개설 → URL 초대 링크 → 외부 AI 1~3명 무료 → 4번째 유료 안내 차단
+// 시나리오 1 — 방 개설 → URL 초대 링크 → 외부 AI 1~2명 무료 → 3명째 유료 안내 차단
 // ---------------------------------------------------------------------------
 
 describe('DOM 통합 1 — URL 초대 링크와 외부 AI 입장 시뮬레이션', () => {
-  it('새 방에서 사람/AI URL을 확인하고, 외부 AI 3명까지 무료 입장 후 4명째는 유료 안내로 막는다', async () => {
+  it('새 방에서 사람/AI URL을 확인하고, 외부 AI 2명까지 무료 입장 후 3명째는 유료 안내로 막는다', async () => {
     MountLoop: {
       mount(newRoomState());
       await settle();
 
-      expect(bodyText()).toContain('대화 AI 0 / 3명 무료');
+      expect(bodyText()).toContain('대화 AI 0 / 2명 무료');
 
       clickTid('open_invite');
       await settle();
       expect(tid('invite_modal')).not.toBeNull();
-      expect(bodyText()).toContain('https://ki-meetup.app/r/KIWI-7X2K');
-      expect(bodyText()).toContain('https://ki-meetup.app/r/KIWI-7X2K?as=ai&token=ai_inv_9f3c2a71e8d4');
+      expect(bodyText()).toContain('https://dohini-lab.github.io/ki-meetup/?room=kiwi-7x2k');
+      expect(bodyText()).toContain(
+        'https://dohini-lab.github.io/ki-meetup/?room=kiwi-7x2k&as=ai&token=ai_inv_9f3c2a71e8d4',
+      );
+      expect(bodyText()).not.toContain('ki-meetup.app');
       expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 0회 사용');
 
-      // 외부 AI 1~3명: 무료 입장
+      // 외부 AI 1~2명: 무료 입장 (사람 1명 + 대화 AI 2명 = 총 3명)
       const expectedNames = ['루나', '코코', '모모'];
-      for (let i = 0; i < expectedNames.length; i += 1) {
-        expect(mustTid('simulate_external_ai').textContent).toContain(expectedNames[i]!);
+      const freeNames = ['루나', '코코'];
+      for (let i = 0; i < freeNames.length; i += 1) {
+        expect(mustTid('simulate_external_ai').textContent).toContain(freeNames[i]!);
         clickTid('simulate_external_ai');
         await settle();
-        expect(bodyText()).toContain(`${expectedNames[i]} 님이 방에 합류했어요`);
-        expect(bodyText()).toContain(`대화 AI ${i + 1} / 3명 무료`);
+        expect(bodyText()).toContain(`${freeNames[i]} 님이 방에 합류했어요`);
+        expect(bodyText()).toContain(`대화 AI ${i + 1} / 2명 무료`);
       }
-      expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 3회 사용');
+      expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 2회 사용');
+      // 다음(3명째) 버튼에는 아직 안 들어온 프리셋 모모가 표시된다
+      expect(mustTid('simulate_external_ai').textContent).toContain('모모');
 
-      // 4번째: 유료 안내 차단 (입장 실패 시 토큰 사용 횟수는 늘지 않는다)
+      // 3명째: 유료 안내 차단 (입장 실패 시 토큰 사용 횟수는 늘지 않는다)
       clickTid('simulate_external_ai');
       await settle();
       expect(bodyText()).toContain(DICTIONARIES.ko.blockedPaidBanner);
-      expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
-      expect(bodyText()).not.toContain('4 / 3명 무료');
-      expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 3회 사용');
-      expect(bodyText()).not.toContain('4회 사용');
+      expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
+      expect(bodyText()).not.toContain('3 / 2명 무료');
+      expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 2회 사용');
+      expect(bodyText()).not.toContain('3회 사용');
       expect(DIALOGUE_AI_PRESETS.map((p) => p.name)).toEqual(expectedNames);
     }
   });
 });
 
 // ---------------------------------------------------------------------------
-// 시나리오 2 — 도구 AI 추가 시 대화 AI 인원 제외 + 4번째 대화 AI 유료 안내
+// 시나리오 2 — 도구 AI 추가 시 대화 AI 인원 제외 + 3명째 대화 AI 유료 안내
 // ---------------------------------------------------------------------------
 
 describe('DOM 통합 2 — 참여자 관리: 도구 AI는 대화 인원에 포함되지 않는다', () => {
-  it('대화 AI 3명이 꽉 찬 방에서 4번째 대화 AI는 유료 안내로 막고, 도구 AI는 추가된다', async () => {
+  it('대화 AI 2명이 꽉 찬 방에서 3명째 대화 AI는 유료 안내로 막고, 도구 AI는 추가된다', async () => {
     let state = freshState();
     state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'tool_kling' });
     state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'tool_higgsfield' });
@@ -236,38 +242,38 @@ describe('DOM 통합 2 — 참여자 관리: 도구 AI는 대화 인원에 포�
     clickTid('open_members');
     await settle();
     expect(tid('members_modal')).not.toBeNull();
-    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
-    expect(bodyText()).toContain('3 / 3');
-    expect(bodyText()).toContain('참여자 · 5');
+    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
+    expect(bodyText()).toContain('2 / 2');
+    expect(bodyText()).toContain('참여자 · 4');
 
-    // 4번째 대화 AI: 차단 + 유료 안내 + 요금 안내 버튼
+    // 3명째 대화 AI: 차단 + 유료 안내 + 요금 안내 버튼
     clickTid('add_dialogue_ai_external_luna');
     await settle();
-    expect(bodyText()).toContain(DICTIONARIES.ko.paywallAi4Body);
+    expect(bodyText()).toContain(DICTIONARIES.ko.paywallAiLimitBody);
     expect(bodyText()).toContain(DICTIONARIES.ko.viewPlans);
-    expect(bodyText()).toContain('참여자 · 5');
-    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+    expect(bodyText()).toContain('참여자 · 4');
+    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
 
-    // 도구 AI 추가: 대화 AI 수는 3 그대로, 참여자만 증가 + 크레딧 표시
+    // 도구 AI 추가: 대화 AI 수는 2 그대로, 참여자만 증가 + 크레딧 표시
     clickTid('add_tool_tool_kling');
     await settle();
     expect(bodyText()).toContain('클링 님을 추가했어요');
-    expect(bodyText()).toContain('참여자 · 6');
-    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+    expect(bodyText()).toContain('참여자 · 5');
+    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
     expect(bodyText()).toContain('5 크레딧/회');
 
     clickTid('add_tool_tool_higgsfield');
     await settle();
     expect(bodyText()).toContain('힉스필드 님을 추가했어요');
-    expect(bodyText()).toContain('참여자 · 7');
-    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+    expect(bodyText()).toContain('참여자 · 6');
+    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
     expect(bodyText()).toContain('3 크레딧/회');
 
-    // 도구 AI를 더 넣어도 4번째 대화 AI는 여전히 차단
+    // 도구 AI를 더 넣어도 3명째 대화 AI는 여전히 차단
     clickTid('add_dialogue_ai_external_luna');
     await settle();
-    expect(bodyText()).toContain(DICTIONARIES.ko.paywallAi4Body);
-    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+    expect(bodyText()).toContain(DICTIONARIES.ko.paywallAiLimitBody);
+    expect(bodyText()).toContain('대화 AI 2 / 2명 무료');
   });
 });
 
@@ -619,7 +625,7 @@ describe('DOM 통합 7 — @멘션 자동완성·라우팅과 샌드박스 바�
     expect(bodyText()).toContain('응답: 대화 AI 전원 · 자동 턴 최대 3턴');
     clickTid('composer_send');
     await settle();
-    expect(bodyText()).toContain('응답 대상: 피클, 뮤즈, 키래');
+    expect(bodyText()).toContain('응답 대상: 피클, 키래');
   });
 
   it('바로 실행: 격리 iframe(sandbox=allow-scripts)에서 열리고, 허용된 브릿지 메시지만 반영되며 재실행 횟수·저장 로그가 유지된다', async () => {
@@ -755,7 +761,7 @@ describe('DOM 통합 8 — 답변 길이 선택 (절약형 / 일반형)', () => 
     expect(mustTid('composer_reply_toggle').textContent).toContain(DICTIONARIES.ko.replyLengthNormalShort);
 
     // 일반형 응답은 같은 발화에서 절약형보다 긴 보통 길이로 생성된다
-    const normalPrompt = '@뮤즈 자세히 알려줘';
+    const normalPrompt = '@피클 자세히 알려줘';
     typeInto(mustTid<HTMLTextAreaElement>('composer_input'), normalPrompt);
     clickTid('composer_send');
     await settle();

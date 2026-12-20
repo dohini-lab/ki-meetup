@@ -94,17 +94,18 @@ describe('72시간 무료 체험 카운팅 (room_created_at 기준)', () => {
   });
 });
 
-describe('대화 AI 3명 무료 / 4명째 유료 · 도구 AI 인원 제외', () => {
+describe('대화 AI 2명(사람 1명 포함 총 3명) 무료 / 3명째 유료 · 도구 AI 인원 제외', () => {
   it('대화 AI만 세고 도구 AI·사람은 제외한다', () => {
     const members = makeMembers(['human', 'human', 'dialogue_ai', 'dialogue_ai', 'tool_ai', 'tool_ai']);
     expect(countDialogueAIs(members)).toBe(2);
     expect(countToolAIs(members)).toBe(2);
+    expect(FREE_DIALOGUE_AI_LIMIT).toBe(2);
   });
 
-  it('대화 AI 2명일 때는 무료로 추가 가능', () => {
-    const members = makeMembers(['human', 'dialogue_ai', 'dialogue_ai', 'tool_ai']);
+  it('대화 AI 1명일 때는 무료로 추가 가능 (한 명 더 → 총 3명)', () => {
+    const members = makeMembers(['human', 'dialogue_ai', 'tool_ai']);
     const cap = getDialogueAiCapacity(members);
-    expect(cap).toEqual({ current: 2, limit: 3, remainingSlots: 1, atLimit: false });
+    expect(cap).toEqual({ current: 1, limit: 2, remainingSlots: 1, atLimit: false });
 
     const decision = canAddDialogueAI(members);
     expect(decision.allowed).toBe(true);
@@ -112,8 +113,8 @@ describe('대화 AI 3명 무료 / 4명째 유료 · 도구 AI 인원 제외', ()
     expect(decision.countsTowardDialogueLimit).toBe(true);
   });
 
-  it('대화 AI 3명이면 4명째는 차단되고 유료 필요', () => {
-    const members = makeMembers(['human', 'dialogue_ai', 'dialogue_ai', 'dialogue_ai']);
+  it('대화 AI 2명이면 3명째는 차단되고 유료 필요', () => {
+    const members = makeMembers(['human', 'dialogue_ai', 'dialogue_ai']);
     const cap = getDialogueAiCapacity(members);
     expect(cap.current).toBe(FREE_DIALOGUE_AI_LIMIT);
     expect(cap.remainingSlots).toBe(0);
@@ -125,14 +126,14 @@ describe('대화 AI 3명 무료 / 4명째 유료 · 도구 AI 인원 제외', ()
   });
 
   it('도구 AI를 여러 명 넣어도 대화 AI 한도는 그대로다', () => {
-    const members = makeMembers(['dialogue_ai', 'dialogue_ai', 'dialogue_ai', 'tool_ai', 'tool_ai', 'tool_ai', 'tool_ai']);
-    expect(countDialogueAIs(members)).toBe(3);
+    const members = makeMembers(['dialogue_ai', 'dialogue_ai', 'tool_ai', 'tool_ai', 'tool_ai', 'tool_ai']);
+    expect(countDialogueAIs(members)).toBe(2);
     expect(canAddDialogueAI(members).allowed).toBe(false);
     expect(getDialogueAiCapacity(members).atLimit).toBe(true);
   });
 
   it('도구 AI는 인원 수와 무관하게 추가 가능하고 크레딧 별도 표기', () => {
-    const members = makeMembers(['dialogue_ai', 'dialogue_ai', 'dialogue_ai']);
+    const members = makeMembers(['dialogue_ai', 'dialogue_ai']);
     const decision = canAddToolAI(members);
     expect(decision).toEqual({ allowed: true, requiresPaid: false, countsTowardDialogueLimit: false });
 
@@ -143,18 +144,18 @@ describe('대화 AI 3명 무료 / 4명째 유료 · 도구 AI 인원 제외', ()
     expect(getToolAiCreditCost({ kind: 'human', creditsPerRun: 99 })).toBe(0);
   });
 
-  it('방 이용 권한 종합: 24시간 이내 + 대화 AI 3명', () => {
+  it('방 이용 권한 종합: 24시간 이내 + 대화 AI 2명(총 3명)', () => {
     const trial = getTrialStatus('2026-12-20T00:00:00.000Z', toMs('2026-12-22T12:00:00.000Z')); // 60h 경과 → 12h 남음
     expect(trial.phase).toBe('warning_24h');
 
     const entitlements = getRoomEntitlements(
       trial,
-      makeMembers(['human', 'dialogue_ai', 'dialogue_ai', 'dialogue_ai', 'tool_ai']),
+      makeMembers(['human', 'dialogue_ai', 'dialogue_ai', 'tool_ai']),
     );
     expect(entitlements.readOnly).toBe(false);
     expect(entitlements.canSendMessages).toBe(true);
-    expect(entitlements.dialogueAiCount).toBe(3);
-    expect(entitlements.freeDialogueAiLimit).toBe(3);
+    expect(entitlements.dialogueAiCount).toBe(2);
+    expect(entitlements.freeDialogueAiLimit).toBe(2);
     expect(entitlements.toolAiCount).toBe(1);
     expect(entitlements.dialogueAiAtLimit).toBe(true);
     expect(entitlements.canAddDialogueAiFree).toBe(false);
@@ -163,11 +164,11 @@ describe('대화 AI 3명 무료 / 4명째 유료 · 도구 AI 인원 제외', ()
     expect(entitlements.paywallReasons).toEqual(['dialogue_ai_limit']);
   });
 
-  it('방 이용 권한 종합: 만료 + 대화 AI 2명 → 읽기 전용이지만 3번째까지는 무료 한도 여유', () => {
+  it('방 이용 권한 종합: 만료 + 대화 AI 1명 → 읽기 전용이지만 2명째까지는 무료 한도 여유', () => {
     const trial = getTrialStatus('2026-12-20T00:00:00.000Z', toMs('2026-12-23T00:00:00.000Z')); // 72h 경과
     const entitlements = getRoomEntitlements(
       trial,
-      makeMembers(['human', 'dialogue_ai', 'dialogue_ai']),
+      makeMembers(['human', 'dialogue_ai']),
     );
     expect(trial.expired).toBe(true);
     expect(entitlements.readOnly).toBe(true);
@@ -176,11 +177,11 @@ describe('대화 AI 3명 무료 / 4명째 유료 · 도구 AI 인원 제외', ()
     expect(entitlements.paywallReasons).toEqual(['expired']);
   });
 
-  it('만료 + 대화 AI 3명이면 두 사유 모두 paywallReasons에 포함', () => {
+  it('만료 + 대화 AI 2명이면 두 사유 모두 paywallReasons에 포함', () => {
     const trial = getTrialStatus('2026-12-20T00:00:00.000Z', toMs('2026-12-25T00:00:00.000Z'));
     const entitlements = getRoomEntitlements(
       trial,
-      makeMembers(['dialogue_ai', 'dialogue_ai', 'dialogue_ai']),
+      makeMembers(['dialogue_ai', 'dialogue_ai']),
     );
     expect(entitlements.paywallReasons).toEqual(['expired', 'dialogue_ai_limit']);
   });

@@ -6,7 +6,7 @@
 //   · 외부 AI: POST /r/{code}?as=ai&token=  → 일회성 토큰 검증 후 dialogue_ai 멤버로 합류
 //
 // 토큰은 평문으로 저장하지 않는다. 여기서 SHA-256 해시를 만들어 invites.token_hash와 비교한다.
-// 대화 AI 3명 한도(무료 방)는 DB 트리거(enforce_dialogue_ai_limit)가 최종 방어한다.
+// 대화 AI 2명 한도(무료 방, 사람 1명 포함 총 3명)는 DB 트리거(enforce_dialogue_ai_limit)가 최종 방어한다.
 // ============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -98,8 +98,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .select('id', { count: 'exact', head: true })
       .eq('room_id', invite.room_id)
       .eq('role', 'dialogue_ai');
-    if (room?.plan === 'free' && Number(count ?? 0) >= 3) {
-      return json(402, { ok: false, code: 'DIALOGUE_AI_LIMIT', limit: 3 });
+    if (room?.plan === 'free' && Number(count ?? 0) >= 2) {
+      return json(402, { ok: false, code: 'DIALOGUE_AI_LIMIT', limit: 2 });
     }
 
     const { data: member, error: memberError } = await admin

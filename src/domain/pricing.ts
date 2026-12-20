@@ -1,8 +1,8 @@
 /**
  * Ki-Meetup 요금·72시간 카운팅 로직 (work/ki-meetup-pricing-spec.md 기준)
- *  - 무료 체험: 대화 AI 3명까지, 방 개설 시각(room_created_at)부터 72시간
+ *  - 무료 체험: 사람 1명 + 대화 AI 2명(총 3명)까지, 방 개설 시각(room_created_at)부터 72시간
  *  - 72시간 만료 후: 읽기 전용(기존 대화 읽기 유지), 계속 사용하려면 유료 전환/구독
- *  - 대화 AI 4명 이상: 즉시 유료
+ *  - 대화 AI 3명째부터: 즉시 유료
  *  - 도구 AI(클링·힉스필드 등): 대화 AI 인원 수에 미포함, 실행 시 크레딧 별도 차감
  *  - 실제 결제 모듈은 미연결 (초기비용 0원 · 확인된 실현 수익 0원)
  */
@@ -11,7 +11,8 @@ import type { Member, MemberRole } from './types';
 
 export const FREE_TRIAL_HOURS = 72;
 export const FREE_TRIAL_MS = FREE_TRIAL_HOURS * 3600 * 1000;
-export const FREE_DIALOGUE_AI_LIMIT = 3;
+/** 무료 체험에 포함되는 대화 AI 수 — 사람 1명 + 대화 AI 2명 = 총 3명 */
+export const FREE_DIALOGUE_AI_LIMIT = 2;
 export const WARN_24H_MS = 24 * 3600 * 1000;
 export const WARN_1H_MS = 3600 * 1000;
 
@@ -132,7 +133,7 @@ export interface AddMemberDecision {
   countsTowardDialogueLimit: boolean;
 }
 
-/** 대화 AI 추가 가능 여부: 3명까지 무료, 4명째부터 유료 */
+/** 대화 AI 추가 가능 여부: 2명까지 무료, 3명째부터 유료 (사람 1명 + 대화 AI 2명 = 총 3명) */
 export function canAddDialogueAI(members: readonly MemberKind[]): AddMemberDecision {
   const capacity = getDialogueAiCapacity(members);
   return {

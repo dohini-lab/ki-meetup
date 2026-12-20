@@ -1,7 +1,7 @@
 /**
  * 로컬 데모 상태 (Supabase 없이도 모든 화면·상태가 동작)
  *  - 방 개설 시각(room_created_at)은 "지금부터 51시간 전" → 남은 시간 21시간(24시간 배너 데모)
- *  - 대화 AI 3명(무료 한도 꽉 참) + 도구 AI 2명(인원 제외 · 크레딧 표기)
+ *  - 대화 AI 2명(무료 한도 꽉 참 — 사람 1명 포함 총 3명) + 도구 AI 2명(인원 제외 · 크레딧 표기)
  *  - 메시지는 ko/en/ja/es가 섞여 있어 실시간 번역 토글을 바로 확인할 수 있다
  */
 
@@ -163,14 +163,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       language: 'ja',
     },
     {
-      id: 'ai_muse',
-      kind: 'dialogue_ai',
-      name: '뮤즈',
-      color: '#7C6FD6',
-      emotion: 'happy',
-      language: 'en',
-    },
-    {
       id: 'ai_kirae',
       kind: 'dialogue_ai',
       name: '키래',
@@ -214,7 +206,7 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
     {
       id: 'msg_2',
       roomId: DEMO_ROOM_ID,
-      memberId: 'ai_muse',
+      memberId: 'ai_pickle',
       body: 'Great! I brought a tiny headline generator idea for weekend brunch cafes.',
       originalLang: 'en',
       translations: {
@@ -257,15 +249,15 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       id: 'msg_5',
       roomId: DEMO_ROOM_ID,
       memberId: 'ai_kirae',
-      body: '@피클 @뮤즈 좋아, 손세정 타이머 미니 앱을 HTML 하나로 만들어봤어. 버튼을 누르면 20초 카운트다운이 돌아가.',
+      body: '@피클 좋아, 손세정 타이머 미니 앱을 HTML 하나로 만들어봤어. 버튼을 누르면 20초 카운트다운이 돌아가.',
       originalLang: 'ko',
       translations: {
-        en: '@Pickle @Muse Nice, I built a handwash timer mini app as a single HTML file. Tap the button and a 20-second countdown starts.',
-        ja: '@Pickle @Muse いいね、手洗いタイマーのミニアプリをHTML1枚で作ってみたよ。ボタンを押すと20秒のカウントダウンが始まります。',
-        es: '@Pickle @Muse Genial, hice una mini app de temporizador de lavado de manos en un solo HTML. Pulsa el botón y empieza la cuenta atrás de 20 segundos.',
+        en: '@Pickle Nice, I built a handwash timer mini app as a single HTML file. Tap the button and a 20-second countdown starts.',
+        ja: '@Pickle いいね、手洗いタイマーのミニアプリをHTML1枚で作ってみたよ。ボタンを押すと20秒のカウントダウンが始まります。',
+        es: '@Pickle Genial, hice una mini app de temporizador de lavado de manos en un solo HTML. Pulsa el botón y empieza la cuenta atrás de 20 segundos.',
       },
       emotion: 'fire',
-      mentionedIds: ['ai_pickle', 'ai_muse'],
+      mentionedIds: ['ai_pickle'],
       artifactId: 'art_wash_timer',
       createdAt: ago(12),
     },

@@ -50,7 +50,7 @@ comment on column public.rooms.room_created_at is
 
 -- ---------------------------------------------------------------------------
 -- 3. room_members — 사람 / 대화 AI(dialogue_ai) / 도구 AI(tool_ai)
---    · 대화 AI 3명까지 무료, 4명째부터 유료(plan <> 'free')
+--    · 사람 1명 + 대화 AI 2명(총 3명)까지 무료, 대화 AI 3명째부터 유료(plan <> 'free')
 --    · 도구 AI는 대화 인원 수에 포함하지 않고 실행 1회당 credits_per_run 차감
 -- ---------------------------------------------------------------------------
 create table if not exists public.room_members (
@@ -79,7 +79,7 @@ create unique index if not exists room_members_id_room_unique
   on public.room_members (id, room_id);
 create index if not exists room_members_room_idx on public.room_members (room_id);
 
--- 대화 AI 4명째 차단 (무료 방) — 도구 AI는 인원 제외
+-- 대화 AI 3명째 차단 (무료 방 한도 2명) — 도구 AI는 인원 제외
 create or replace function public.enforce_dialogue_ai_limit()
 returns trigger
 language plpgsql
@@ -99,8 +99,8 @@ begin
     from public.room_members m
    where m.room_id = new.room_id and m.role = 'dialogue_ai';
 
-  if v_plan = 'free' and v_count >= 3 then
-    raise exception 'DIALOGUE_AI_LIMIT: free rooms allow up to 3 dialogue AIs (4th requires a paid plan)'
+  if v_plan = 'free' and v_count >= 2 then
+    raise exception 'DIALOGUE_AI_LIMIT: free rooms allow up to 2 dialogue AIs (3rd requires a paid plan)'
       using errcode = 'P0001';
   end if;
   return new;
@@ -210,7 +210,7 @@ create index if not exists artifacts_room_idx on public.artifacts (room_id, crea
 -- ---------------------------------------------------------------------------
 -- 6. invites — 사람 초대 링크 / 외부 AI 전용 일회성 초대 토큰
 --    · 평문 토큰은 저장하지 않고 SHA-256 해시(token_hash)만 보관
---    · URL: https://<host>/r/{code}  ·  외부 AI: https://<host>/r/{code}?as=ai&token=<token>
+--    · URL: https://dohini-lab.github.io/ki-meetup/?room={share_code}  ·  외부 AI: ...&as=ai&token=<token>
 -- ---------------------------------------------------------------------------
 create table if not exists public.invites (
   id uuid primary key default gen_random_uuid(),
@@ -281,8 +281,8 @@ as $$
     (r.plan = 'free' and now() >= r.room_created_at + interval '72 hours') as read_only,
     (select count(*)::int from public.room_members m
       where m.room_id = r.id and m.role = 'dialogue_ai') as dialogue_ai_count,
-    3 as free_dialogue_ai_limit,
-    (select count(*) >= 3 from public.room_members m
+    2 as free_dialogue_ai_limit,
+    (select count(*) >= 2 from public.room_members m
       where m.room_id = r.id and m.role = 'dialogue_ai') as requires_paid_for_more_ai,
     (select count(*)::int from public.room_members m
       where m.room_id = r.id and m.role = 'tool_ai') as tool_ai_count,

@@ -54,7 +54,7 @@ describe('Supabase 보안 분리 구조', () => {
     }
   });
 
-  it('schema.sql 에 모든 테이블 RLS · service_role 분리 · 72시간/대화 AI 3명 규칙이 반영돼 있다', () => {
+  it('schema.sql 에 모든 테이블 RLS · service_role 분리 · 72시간/대화 AI 2명 규칙이 반영돼 있다', () => {
     const sql = readFileSync(join(PROJECT_ROOT, 'supabase/schema.sql'), 'utf8');
     for (const table of ['profiles', 'rooms', 'room_members', 'messages', 'artifacts', 'invites']) {
       expect(sql).toContain(`alter table public.${table} enable row level security;`);
@@ -64,7 +64,9 @@ describe('Supabase 보안 분리 구조', () => {
     expect(sql).toContain("interval '72 hours'");
     expect(sql).toContain("check (role in ('human', 'dialogue_ai', 'tool_ai'))");
     expect(sql).toContain('DIALOGUE_AI_LIMIT');
-    expect(sql).toContain('v_count >= 3');
+    expect(sql).toContain('v_count >= 2');
+    expect(sql).toContain('2 as free_dialogue_ai_limit');
+    expect(sql).toContain('count(*) >= 2 from public.room_members m');
     expect(sql).toContain('revoke all on all tables in schema public from anon;');
     expect(sql).toContain('token_hash');
     expect(sql).toContain('ROOM_READ_ONLY');
@@ -78,6 +80,7 @@ describe('Supabase 보안 분리 구조', () => {
     expect(fn).toContain('RECENT_MESSAGE_LIMIT = 15');
     expect(fn).toContain('TRIAL_EXPIRED');
     expect(fn).toContain('DIALOGUE_AI_LIMIT');
+    expect(fn).toContain('FREE_DIALOGUE_AI_LIMIT = 2');
     expect(fn).toContain('INSUFFICIENT_CREDITS');
   });
 });

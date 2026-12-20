@@ -32,7 +32,7 @@ const HOUR = 3600 * 1000;
 /** 사람 2명만 남은 갓 개설한 방 (데모 AI·도구 AI 제거) */
 function newRoom(ageMs = 0): RoomState {
   let state = initRoomState(NOW, ageMs);
-  for (const id of ['ai_pickle', 'ai_muse', 'ai_kirae', 'tool_kling', 'tool_higgsfield']) {
+  for (const id of ['ai_pickle', 'ai_kirae', 'tool_kling', 'tool_higgsfield']) {
     state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: id });
   }
   return state;
@@ -49,8 +49,8 @@ function externalAi(id: string, name: string): Member {
   };
 }
 
-describe('통합 시나리오 1 — 방 개설 → 초대 URL → 외부 AI 1~3명 무료 → 4명째 유료 차단', () => {
-  it('새 방에서 사람·외부 AI URL을 만들고, 외부 AI 3명까지 무료로 입장하며 4명째는 차단된다', () => {
+describe('통합 시나리오 1 — 방 개설 → 초대 URL → 외부 AI 1~2명 무료 → 3명째 유료 차단', () => {
+  it('새 방에서 사람·외부 AI URL을 만들고, 외부 AI 2명까지 무료로 입장하며 3명째는 차단된다', () => {
     let state = newRoom(0);
 
     // 방 개설 직후: 72시간 무료 · 대화 AI 0명
@@ -62,12 +62,14 @@ describe('통합 시나리오 1 — 방 개설 → 초대 URL → 외부 AI 1~3�
     expect(countDialogueAIs(state.members)).toBe(0);
 
     // URL 초대 링크 생성
-    expect(buildHumanInviteUrl(state.room)).toBe('https://ki-meetup.app/r/KIWI-7X2K');
+    expect(buildHumanInviteUrl(state.room)).toBe(
+      'https://dohini-lab.github.io/ki-meetup/?room=kiwi-7x2k',
+    );
     expect(buildAiInviteUrl(state.room)).toBe(
-      'https://ki-meetup.app/r/KIWI-7X2K?as=ai&token=ai_inv_9f3c2a71e8d4',
+      'https://dohini-lab.github.io/ki-meetup/?room=kiwi-7x2k&as=ai&token=ai_inv_9f3c2a71e8d4',
     );
 
-    // 외부 AI 1~3명: 모두 무료 입장 (루나 → 코코 → 모모)
+    // 외부 AI 1~2명: 모두 무료 입장 (루나 → 코코)
     const joinedNames: string[] = [];
     for (let i = 0; i < FREE_DIALOGUE_AI_LIMIT; i += 1) {
       const preset = nextExternalAiPreset(state.members, DIALOGUE_AI_PRESETS);
@@ -90,18 +92,17 @@ describe('통합 시나리오 1 — 방 개설 → 초대 URL → 외부 AI 1~3�
       joinedNames.push(member.name);
       state = next;
     }
-    expect(joinedNames).toEqual(['루나', '코코', '모모']);
+    expect(joinedNames).toEqual(['루나', '코코']);
     expect(state.members.filter((m) => m.kind === 'dialogue_ai').map((m) => m.id)).toEqual([
       'ai_external_luna',
       'ai_external_coco',
-      'ai_external_momo',
     ]);
 
-    // 3명 도달: 유료 안내 근거가 권한 종합에 나타난다
-    const trialAt3 = getTrialStatus(state.room.room_created_at, NOW);
-    const entitlements = getRoomEntitlements(trialAt3, state.members);
-    expect(entitlements.dialogueAiCount).toBe(3);
-    expect(entitlements.freeDialogueAiLimit).toBe(3);
+    // 2명 도달(사람 1 + 대화 AI 2 = 총 3명): 유료 안내 근거가 권한 종합에 나타난다
+    const trialAtLimit = getTrialStatus(state.room.room_created_at, NOW);
+    const entitlements = getRoomEntitlements(trialAtLimit, state.members);
+    expect(entitlements.dialogueAiCount).toBe(2);
+    expect(entitlements.freeDialogueAiLimit).toBe(2);
     expect(entitlements.dialogueAiAtLimit).toBe(true);
     expect(entitlements.canAddDialogueAiFree).toBe(false);
     expect(entitlements.requiresPaidForMoreDialogueAi).toBe(true);
@@ -112,38 +113,40 @@ describe('통합 시나리오 1 — 방 개설 → 초대 URL → 외부 AI 1~3�
       countsTowardDialogueLimit: true,
     });
 
-    // 4번째: 프리셋을 다 써서 루나가 다시 순환되며 id 충돌 시 접미사가 붙지만 차단된다
-    const fourthPreset = nextExternalAiPreset(state.members, DIALOGUE_AI_PRESETS);
-    expect(fourthPreset.name).toBe('루나');
-    const fourth = buildExternalAiMember(
-      fourthPreset,
+    // 3명째: 아직 안 들어온 프리셋(모모)으로 입장을 시도해도 무료 한도(2명) 초과로 차단된다
+    const thirdPreset = nextExternalAiPreset(state.members, DIALOGUE_AI_PRESETS);
+    expect(thirdPreset.name).toBe('모모');
+    const third = buildExternalAiMember(
+      thirdPreset,
       state.members.map((m) => m.id),
       NOW + 100,
     );
-    expect(fourth.id).toBe(`ai_external_luna_${NOW + 100}`);
-    const blocked = roomReducer(state, { type: 'ADD_MEMBER', member: fourth });
+    expect(third.id).toBe('ai_external_momo');
+    const blocked = roomReducer(state, { type: 'ADD_MEMBER', member: third });
     expect(blocked).toBe(state);
-    expect(countDialogueAIs(blocked.members)).toBe(3);
-    expect(blocked.members.some((m) => m.id === fourth.id)).toBe(false);
+    expect(countDialogueAIs(blocked.members)).toBe(2);
+    expect(blocked.members.some((m) => m.id === third.id)).toBe(false);
 
     // 별도의 새 외부 AI도 동일하게 차단
     const another = externalAi('ai_external_star', '별이');
     expect(roomReducer(state, { type: 'ADD_MEMBER', member: another })).toBe(state);
-    expect(countDialogueAIs(roomReducer(state, { type: 'ADD_MEMBER', member: another }).members)).toBe(3);
+    expect(countDialogueAIs(roomReducer(state, { type: 'ADD_MEMBER', member: another }).members)).toBe(2);
   });
 
   it('AI 초대 URL은 토큰 폐기·재발급·사용 횟수를 반영한다 (폐기된 토큰은 사용 불가)', () => {
     let state = initRoomState(NOW, 0);
 
     const revoked = roomReducer(state, { type: 'REVOKE_AI_TOKEN' });
-    expect(buildAiInviteUrl(revoked.room)).toBe('https://ki-meetup.app/r/KIWI-7X2K?as=ai&token=revoked');
+    expect(buildAiInviteUrl(revoked.room)).toBe(
+      'https://dohini-lab.github.io/ki-meetup/?room=kiwi-7x2k&as=ai&token=revoked',
+    );
     // 폐기 상태에서는 사용 횟수가 늘지 않는다
     expect(roomReducer(revoked, { type: 'CONSUME_AI_TOKEN' }).room.aiInviteTokenUses).toBe(0);
 
     const regenerated = roomReducer(revoked, { type: 'REGENERATE_AI_TOKEN', token: 'ai_inv_newtoken' });
     expect(regenerated.room.aiInviteTokenRevoked).toBe(false);
     expect(buildAiInviteUrl(regenerated.room)).toBe(
-      'https://ki-meetup.app/r/KIWI-7X2K?as=ai&token=ai_inv_newtoken',
+      'https://dohini-lab.github.io/ki-meetup/?room=kiwi-7x2k&as=ai&token=ai_inv_newtoken',
     );
 
     const used = roomReducer(regenerated, { type: 'CONSUME_AI_TOKEN' });
@@ -152,17 +155,17 @@ describe('통합 시나리오 1 — 방 개설 → 초대 URL → 외부 AI 1~3�
   });
 });
 
-describe('통합 시나리오 2 — 도구 AI 추가는 대화 AI 인원(3명 한도)에서 제외된다', () => {
-  it('대화 AI 3명이 꽉 찬 방에서도 도구 AI는 추가되고, 대화 AI 수·한도 판정은 그대로다', () => {
-    let state = initRoomState(NOW, 0); // 데모: 대화 AI 3 + 도구 AI 2
-    expect(countDialogueAIs(state.members)).toBe(3);
+describe('통합 시나리오 2 — 도구 AI 추가는 대화 AI 인원(2명 한도, 총 3명)에서 제외된다', () => {
+  it('대화 AI 2명이 꽉 찬 방에서도 도구 AI는 추가되고, 대화 AI 수·한도 판정은 그대로다', () => {
+    let state = initRoomState(NOW, 0); // 데모: 대화 AI 2 + 도구 AI 2
+    expect(countDialogueAIs(state.members)).toBe(2);
     expect(countToolAIs(state.members)).toBe(2);
 
     // 기존 도구 AI를 빼고 프리셋으로 다시 추가하는 흐름
     state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'tool_kling' });
     state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'tool_higgsfield' });
     expect(countToolAIs(state.members)).toBe(0);
-    expect(countDialogueAIs(state.members)).toBe(3);
+    expect(countDialogueAIs(state.members)).toBe(2);
 
     for (const preset of TOOL_AI_PRESETS) {
       const decision = canAddToolAI(state.members);
@@ -178,19 +181,19 @@ describe('통합 시나리오 2 — 도구 AI 추가는 대화 AI 인원(3명 �
       };
       const next = roomReducer(state, { type: 'ADD_MEMBER', member });
       expect(next).not.toBe(state);
-      expect(countDialogueAIs(next.members)).toBe(3); // 대화 AI 수 불변
+      expect(countDialogueAIs(next.members)).toBe(2); // 대화 AI 수 불변
       state = next;
     }
 
     expect(countToolAIs(state.members)).toBe(2);
     expect(getDialogueAiCapacity(state.members)).toEqual({
-      current: 3,
-      limit: 3,
+      current: 2,
+      limit: 2,
       remainingSlots: 0,
       atLimit: true,
     });
     const entitlements = getRoomEntitlements(getTrialStatus(state.room.room_created_at, NOW), state.members);
-    expect(entitlements.dialogueAiCount).toBe(3);
+    expect(entitlements.dialogueAiCount).toBe(2);
     expect(entitlements.toolAiCount).toBe(2);
     expect(entitlements.toolAiExcludedFromCount).toBe(true);
     expect(entitlements.dialogueAiAtLimit).toBe(true);
@@ -204,13 +207,13 @@ describe('통합 시나리오 2 — 도구 AI 추가는 대화 AI 인원(3명 �
 
     // 대화 AI를 한 명 내보내면 무료 슬롯이 다시 생기고, 도구 AI 수는 유지된다
     const removed = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'ai_pickle' });
-    expect(countDialogueAIs(removed.members)).toBe(2);
+    expect(countDialogueAIs(removed.members)).toBe(1);
     expect(countToolAIs(removed.members)).toBe(2);
     const added = roomReducer(removed, {
       type: 'ADD_MEMBER',
       member: externalAi('ai_external_luna', '루나'),
     });
-    expect(countDialogueAIs(added.members)).toBe(3);
+    expect(countDialogueAIs(added.members)).toBe(2);
     expect(countToolAIs(added.members)).toBe(2);
   });
 });
@@ -356,8 +359,8 @@ describe('통합 시나리오 5 — 4개 언어 i18n 전환', () => {
       const label = MENTION_ALL_LABELS[locale];
       const result = resolveResponders(`@${label} 의견 줘`, members, locale);
       expect(result.mode, `${locale} @${label}`).toBe('all');
-      expect(result.responderIds).toEqual(['ai_pickle', 'ai_muse', 'ai_kirae']);
-      expect(result.autoTurns).toBe(Math.min(3, MAX_AI_AUTO_TURNS));
+      expect(result.responderIds).toEqual(['ai_pickle', 'ai_kirae']);
+      expect(result.autoTurns).toBe(Math.min(2, MAX_AI_AUTO_TURNS));
     }
 
     // 방 제목은 4개 언어 모두 서비스명 'Ki-Meetup'으로 동일하게 표시된다
@@ -433,7 +436,7 @@ describe('통합 시나리오 7 — @멘션 라우팅 및 샌드박스 실행', 
 
     const all = send('@전체 모여라');
     expect(all.respondMode).toBe('all');
-    expect(all.responderIds).toEqual(['ai_pickle', 'ai_muse', 'ai_kirae']);
+    expect(all.responderIds).toEqual(['ai_pickle', 'ai_kirae']);
 
     const humanOnly = send('@민지 이것 좀 봐');
     expect(humanOnly).toMatchObject({
@@ -458,7 +461,7 @@ describe('통합 시나리오 7 — @멘션 라우팅 및 샌드박스 실행', 
 
     const natural = send('다음 단계 뭐 할까?');
     expect(natural.respondMode).toBe('natural');
-    expect(natural.responderIds).toEqual(['ai_pickle', 'ai_muse', 'ai_kirae']);
+    expect(natural.responderIds).toEqual(['ai_pickle', 'ai_kirae']);
 
     // 응답 대상 미리보기(도구 AI 크레딧 포함)
     const preview = resolveResponders('@클링 영상 만들어줘', state.members, 'ko');
@@ -476,7 +479,7 @@ describe('통합 시나리오 7 — @멘션 라우팅 및 샌드박스 실행', 
     // 결과물이 연결된 메시지(키래가 만든 20초 손세정 타이머)
     const artifactMessage = state.messages.find((m) => m.artifactId === 'art_wash_timer');
     expect(artifactMessage).toBeDefined();
-    expect(artifactMessage!.mentionedIds).toEqual(['ai_pickle', 'ai_muse']);
+    expect(artifactMessage!.mentionedIds).toEqual(['ai_pickle']);
 
     // 보안: 샌드박스 HTML은 default-src 'none' CSP를 스스로 갖고, 허용 브릿지(ready/resize/saveResult)만 사용
     expect(artifact.code).toContain('Content-Security-Policy');

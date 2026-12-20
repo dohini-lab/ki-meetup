@@ -10,7 +10,7 @@
 //  2) 요청자 JWT로 방 멤버(human) 여부 확인 → RLS가 적용된 클라이언트로 조회
 //  3) room_pricing_status RPC로 72시간 만료(읽기 전용) 확인 → 402 PAYMENT_REQUIRED
 //  4) 대상 AI 멤버 확인
-//       · dialogue_ai: 무료 방에서 대화 AI가 3명을 넘으면 402 (4명째부터 유료)
+//       · dialogue_ai: 무료 방에서 대화 AI가 2명을 넘으면 402 (3명째부터 유료)
 //       · tool_ai: 도구 AI는 인원 수에서 제외, 크레딧 잔액 확인(없으면 402 INSUFFICIENT_CREDITS)
 //  5) 입력 컨텍스트 컷: 최근 15메시지 + 이전 요약(300토큰) → 입력 6,000토큰 / 출력 하드캡
 //     · 답변 길이(replyLength): 일반형(normal) 1,200토큰 / 절약형(concise) 256토큰 + 길이 지시문 분기
@@ -30,7 +30,7 @@ const MAX_INPUT_TOKENS = 6000;
 const MAX_OUTPUT_TOKENS = 1200;
 const MAX_OUTPUT_TOKENS_CONCISE = 256; // 절약형: 한 줄로 짧은 답변
 const RECENT_MESSAGE_LIMIT = 15;
-const FREE_DIALOGUE_AI_LIMIT = 3;
+const FREE_DIALOGUE_AI_LIMIT = 2;
 
 type ReplyLength = 'concise' | 'normal';
 

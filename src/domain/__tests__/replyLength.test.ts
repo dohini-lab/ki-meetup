@@ -180,9 +180,9 @@ describe('답변 길이 상태·로컬 데모 응답 리듀서 연동', () => {
       now: NOW,
       withDemoReplies: true,
     });
-    expect(all.messages).toHaveLength(before + 4); // 사용자 1 + 대화 AI 3
-    expect(all.messages.slice(-3).map((m) => m.memberId)).toEqual(['ai_pickle', 'ai_muse', 'ai_kirae']);
-    expect(new Set(all.messages.slice(-3).map((m) => m.body)).size).toBe(3); // 변형이 서로 다름
+    expect(all.messages).toHaveLength(before + 3); // 사용자 1 + 대화 AI 2
+    expect(all.messages.slice(-2).map((m) => m.memberId)).toEqual(['ai_pickle', 'ai_kirae']);
+    expect(new Set(all.messages.slice(-2).map((m) => m.body)).size).toBe(2); // 변형이 서로 다름
 
     const natural = roomReducer(state, {
       type: 'SEND_MESSAGE',
@@ -191,8 +191,8 @@ describe('답변 길이 상태·로컬 데모 응답 리듀서 연동', () => {
       now: NOW,
       withDemoReplies: true,
     });
-    expect(natural.messages).toHaveLength(before + 4);
-    const jaReplies = natural.messages.slice(-3);
+    expect(natural.messages).toHaveLength(before + 3);
+    const jaReplies = natural.messages.slice(-2);
     expect(jaReplies.every((m) => m.originalLang === 'ja')).toBe(true);
     expect(jaReplies.every((m) => m.body.length > 0)).toBe(true);
 

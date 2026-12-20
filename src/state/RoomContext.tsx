@@ -172,7 +172,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
       if (state.members.some((m) => m.id === action.member.id)) return state;
       if (action.member.kind === 'dialogue_ai') {
         const decision = canAddDialogueAI(state.members);
-        if (!decision.allowed) return state; // 4명째부터는 유료 플랜 (결제 미연결)
+        if (!decision.allowed) return state; // 3명째부터는 유료 플랜 (결제 미연결)
       }
       return { ...state, members: [...state.members, action.member] };
     }

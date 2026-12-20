@@ -11,7 +11,7 @@ import { colors, radii } from '../theme';
  * 요금·72시간 카운팅 UI
  *  - room_created_at + 72시간 기준 남은 시간(초 단위) + 진행 바
  *  - 24시간 / 1시간 전 경고 배너, 만료 시 읽기 전용 배너
- *  - 대화 AI 3명 무료 / 도구 AI는 인원 제외 · 별도 크레딧 표기
+ *  - 대화 AI 2명 무료 (사람 1명 포함 총 3명) / 도구 AI는 인원 제외 · 별도 크레딧 표기
  *  - 실제 결제 모듈은 미연결 (버튼은 "준비 중")
  */
 export function PricingBanner({ onOpenPlans }: { onOpenPlans: () => void }) {

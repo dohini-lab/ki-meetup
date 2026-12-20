@@ -9,6 +9,7 @@ import {
   buildExternalAiMember,
   buildHumanInviteUrl,
   nextExternalAiPreset,
+  resolveInviteWebBase,
 } from '../domain/invite';
 import { DIALOGUE_AI_PRESETS } from '../domain/mockData';
 import { useI18n } from '../i18n';
@@ -17,10 +18,10 @@ import { colors, radii } from '../theme';
 
 /**
  * URL 초대 링크 생성 · 입장 모달
- *  - 사람 초대 링크: /r/{code} (앱 있으면 앱, 없으면 웹)
- *  - 외부 AI 전용 참여 URL: ?as=ai&token=... (일회성 토큰 · 폐기/재발급)
+ *  - 사람 초대 링크: 실제 라이브 URL ?room={shareCode} (웹은 현재 주소, 네이티브는 GitHub Pages)
+ *  - 외부 AI 전용 참여 URL: 사람 초대 링크 + &as=ai&token=... (일회성 토큰 · 폐기/재발급)
  *  - "외부 AI 입장 시뮬레이션": URL을 받은 외부 AI가 방에 들어오는 흐름 체험
- *    → 대화 AI가 이미 3명이면 4명째 유료 플랜 안내 (결제 미연결)
+ *    → 대화 AI가 이미 2명이면 3명째 유료 플랜 안내 (결제 미연결)
  */
 export function InviteModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { t } = useI18n();
@@ -28,8 +29,9 @@ export function InviteModal({ visible, onClose }: { visible: boolean; onClose: (
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 
-  const humanUrl = buildHumanInviteUrl(room);
-  const aiUrl = buildAiInviteUrl(room);
+  const webBase = resolveInviteWebBase();
+  const humanUrl = buildHumanInviteUrl(room, webBase);
+  const aiUrl = buildAiInviteUrl(room, webBase);
 
   const nextExternalPreset = useMemo(
     () => nextExternalAiPreset(members, DIALOGUE_AI_PRESETS),

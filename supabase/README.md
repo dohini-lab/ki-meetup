@@ -3,7 +3,7 @@
 > 상태: **원격 프로젝트 `gjpkdhskhryvtmkncchc` 적용·배포 완료** (2026-12-20).
 >  · `schema.sql` 적용: 테이블 6종 · RLS 정책 · 트리거 · RPC · Realtime publication(`messages`·`room_members`·`rooms`) · Storage 비공개 버킷 3종
 >  · Auth: 익명 로그인(`external_anonymous_users_enabled`) 활성화 — 회원가입 벽 없이 JWT 세션으로 참여
->  · Edge Function 배포: `redeem-invite`(v3, ACTIVE) · `ai-proxy`(v2, ACTIVE), `verify_jwt=false`(함수 내부에서 자체 검증), Deno `npm:@supabase/supabase-js@2` import 사용
+>  · Edge Function 배포: `redeem-invite`(v4, ACTIVE) · `ai-proxy`(v3, ACTIVE), `verify_jwt=false`(함수 내부에서 자체 검증), Deno `npm:@supabase/supabase-js@2` import 사용 (2026-12-20 한도 2명(총 3명) 규칙으로 재적용·재배포)
 >  · 앱은 `?room=<share_code>`(기본 `kiwi-live`)로 공유 라이브 방에 실시간 연결되며, 오프라인·미설정 시 로컬 데모로 fallback한다.
 >  · 유료 과금 연동은 하지 않았다. (초기비용 0원 · 확인된 실현 수익 0원)
 
@@ -22,9 +22,9 @@
 ## 핵심 규칙 (앱 `src/domain/pricing.ts`와 동일)
 | 항목 | 규칙 |
 |---|---|
-| 무료 체험 | 대화 AI(`dialogue_ai`) 3명까지, `rooms.room_created_at`부터 72시간 |
+| 무료 체험 | 사람 1명 + 대화 AI(`dialogue_ai`) 2명(총 3명)까지, `rooms.room_created_at`부터 72시간 |
 | 72시간 만료 | 무료 방은 읽기 전용 (`messages` INSERT 트리거 `ROOM_READ_ONLY`) |
-| 대화 AI 4명째 | `plan = 'free'`면 차단 (`enforce_dialogue_ai_limit` 트리거) / 유료 플랜에서만 허용 |
+| 대화 AI 3명째 | `plan = 'free'`면 차단 (`enforce_dialogue_ai_limit` 트리거, 한도 2명) / 유료 플랜에서만 허용 |
 | 도구 AI(`tool_ai`) | 대화 인원 수에서 제외. `credits_per_run`으로 실행 시 크레딧 별도 차감 |
 | 실제 결제 | **미연결** — 앱의 구독/크레딧 버튼은 "준비 중" 상태 |
 
@@ -35,7 +35,7 @@
    - `SUPABASE_SERVICE_ROLE_KEY` / AI 제공자 키는 앱 번들·저장소·환경변수 어디에도 넣지 않는다.
 2. **서버(Edge Function)**
    - `SUPABASE_SERVICE_ROLE_KEY`와 `AI_PROVIDER_API_KEY`는 Supabase Edge Function 시크릿(`supabase secrets set`)으로만 등록한다.
-   - `ai-proxy`는 ① 사용자 JWT 검증 ② 방 멤버 확인 ③ 72시간 만료 확인 ④ 대화 AI 3명 한도 확인 ⑤ 도구 AI 크레딧 확인 ⑥ 입력 6,000토큰·출력 1,200토큰 하드캡 ⑦ 최근 15메시지 + 이전 요약(300토큰) 컨텍스트 컷 ⑧ Rate Limit 순으로 검사한 뒤 AI를 호출한다.
+   - `ai-proxy`는 ① 사용자 JWT 검증 ② 방 멤버 확인 ③ 72시간 만료 확인 ④ 대화 AI 2명 한도 확인 ⑤ 도구 AI 크레딧 확인 ⑥ 입력 6,000토큰·출력 1,200토큰 하드캡 ⑦ 최근 15메시지 + 이전 요약(300토큰) 컨텍스트 컷 ⑧ Rate Limit 순으로 검사한 뒤 AI를 호출한다.
    - `redeem-invite`는 초대 토큰을 SHA-256 해시로 비교하고, 폐기·만료·사용 횟수·대화 AI 한도를 확인한 뒤에만 멤버를 추가한다.
 3. **RLS**
    - 모든 테이블 RLS 활성화, `anon` 역할 권한 회수.
@@ -52,8 +52,8 @@
 # 1) 스키마 적용 (Management API database/query 로 schema.sql 실행)
 # 2) Auth 설정: external_anonymous_users_enabled = true, site_url = https://dohini-lab.github.io/ki-meetup/
 # 3) 함수 배포 (Management API functions, verify_jwt=false)
-#    · redeem-invite → ACTIVE / v3
-#    · ai-proxy     → ACTIVE / v2
+#    · redeem-invite → ACTIVE / v4 (2026-12-20 한도 2명 재배포)
+#    · ai-proxy     → ACTIVE / v3 (2026-12-20 한도 2명 재배포)
 ```
 - Edge Function 스모크 테스트: `redeem-invite`(없는 코드) → `404 INVITE_NOT_FOUND`, `ai-proxy`(인증 없음) → `401 AUTH_REQUIRED`, `ai-proxy`(로그인했지만 대상이 human 멤버) → `404 AI_MEMBER_NOT_FOUND`.
 - `ai-proxy`는 `credit_wallets` 테이블과 `spend_credits(p_user_id, p_credits)` RPC를 참조한다.

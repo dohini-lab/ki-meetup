@@ -14,7 +14,7 @@ import { colors, radii, roleColor } from '../theme';
 
 /**
  * 참여자 관리
- *  - 대화 AI 3명까지 무료, 4명째 초대 시도 → 유료 플랜 안내 (결제 미연결)
+ *  - 대화 AI 2명(사람 1명 포함 총 3명)까지 무료, 3명째 초대 시도 → 유료 플랜 안내 (결제 미연결)
  *  - 도구 AI는 대화 인원에 포함되지 않고 언제든 추가 가능 (실행 시 크레딧 별도)
  */
 export function MembersModal({
@@ -50,7 +50,7 @@ export function MembersModal({
     if (ok) {
       setNotice({ text: t('addedMember', { name: preset.name }) });
     } else if (preset.kind === 'dialogue_ai') {
-      setNotice({ text: t('paywallAi4Body'), paywall: true });
+      setNotice({ text: t('paywallAiLimitBody'), paywall: true });
     }
   };
 

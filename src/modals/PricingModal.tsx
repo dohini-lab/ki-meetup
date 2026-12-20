@@ -10,9 +10,9 @@ import { colors, radii } from '../theme';
 
 /**
  * 요금 안내 시트 (읽기 전용 · 결제 모듈 미연결)
- *  - 무료 체험: 대화 AI 3명까지 / 방 개설(room_created_at)부터 72시간
+ *  - 무료 체험: 사람 1명 + 대화 AI 2명(총 3명)까지 / 방 개설(room_created_at)부터 72시간
  *  - 72시간 후: 읽기 전용, 구독하면 즉시 재개
- *  - 대화 AI 4명째부터 유료 / 도구 AI는 인원 제외 · 실행 시 크레딧
+ *  - 대화 AI 3명째부터 유료 / 도구 AI는 인원 제외 · 실행 시 크레딧
  *  - 실제 결제 연동 없음 (초기비용 0원 · 확인된 실현 수익 0원)
  */
 export function PricingModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
@@ -79,7 +79,7 @@ export function PricingModal({ visible, onClose }: { visible: boolean; onClose: 
       ) : null}
       {capacity.atLimit ? (
         <View style={[styles.banner, { backgroundColor: colors.amberSoft, borderColor: '#F0D9A6' }]}>
-          <Text style={[styles.bannerText, { color: colors.amber }]}>{t('bannerAi4')}</Text>
+          <Text style={[styles.bannerText, { color: colors.amber }]}>{t('bannerAiLimit')}</Text>
         </View>
       ) : null}
 
@@ -93,8 +93,8 @@ export function PricingModal({ visible, onClose }: { visible: boolean; onClose: 
         <Text style={styles.specBody}>{t('specAfterBody')}</Text>
 
         <View style={styles.divider} />
-        <Text style={styles.specTitle}>👥 {t('specAi4Title')}</Text>
-        <Text style={styles.specBody}>{t('specAi4Body')}</Text>
+        <Text style={styles.specTitle}>👥 {t('specAiLimitTitle')}</Text>
+        <Text style={styles.specBody}>{t('specAiLimitBody')}</Text>
 
         <View style={styles.divider} />
         <Text style={styles.specTitle}>🛠 {t('specToolTitle')}</Text>

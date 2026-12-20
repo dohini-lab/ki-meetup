@@ -64,8 +64,10 @@ describe('4개 언어 i18n (ko · en · ja · es)', () => {
 
   it('확정 문안 키 확인: 요금·72시간·닉네임 안내', () => {
     expect(ko.specFreeBody).toContain('72시간');
+    expect(ko.specFreeBody).toContain('대화 AI 2명');
     expect(ko.specFreeBody).toContain('3명');
-    expect(ko.bannerAi4).toContain('4명째');
+    expect(ko.bannerAiLimit).toContain('3명째');
+    expect(ko.dialogueAiUsage).toContain('2명');
     expect(ko.bannerToolCredit).toContain('크레딧');
     expect(ko.paymentNotConnected).toContain('초기비용 0원');
     expect(ko.revenueNote).toContain('0원');

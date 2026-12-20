@@ -10,9 +10,9 @@ function fresh(ageMs?: number): RoomState {
 }
 
 describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된다', () => {
-  it('데모 초기 상태: 대화 AI 3명(무료 한도 꽉 참) + 도구 AI 2명 + 21시간 남음', () => {
+  it('데모 초기 상태: 대화 AI 2명(무료 한도 꽉 참 — 사람 1명 포함 총 3명) + 도구 AI 2명 + 21시간 남음', () => {
     const state = fresh();
-    expect(countDialogueAIs(state.members)).toBe(3);
+    expect(countDialogueAIs(state.members)).toBe(2);
     expect(state.members.filter((m) => m.kind === 'tool_ai')).toHaveLength(2);
     const trial = getTrialStatus(state.room.room_created_at, NOW);
     expect(trial.expired).toBe(false);
@@ -42,7 +42,7 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
 
     const natural = roomReducer(next, { type: 'SEND_MESSAGE', text: '다음 단계 뭐 할까?', locale: 'ko', now: NOW });
     expect(natural.messages[natural.messages.length - 1]!.respondMode).toBe('natural');
-    expect(natural.messages[natural.messages.length - 1]!.responderIds).toHaveLength(3);
+    expect(natural.messages[natural.messages.length - 1]!.responderIds).toHaveLength(2);
   });
 
   it('빈 메시지는 추가되지 않는다', () => {
@@ -60,7 +60,7 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
     expect(next.messages).toHaveLength(state.messages.length);
   });
 
-  it('대화 AI는 3명이면 4명째 추가가 막히고, 한 명 내보내면 다시 추가된다', () => {
+  it('대화 AI는 2명이면 3명째 추가가 막히고, 한 명 내보내면 다시 추가된다', () => {
     const state = fresh();
     const luna = {
       id: 'ai_external_luna',
@@ -73,16 +73,16 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
 
     const blocked = roomReducer(state, { type: 'ADD_MEMBER', member: luna });
     expect(blocked).toBe(state);
-    expect(countDialogueAIs(blocked.members)).toBe(3);
+    expect(countDialogueAIs(blocked.members)).toBe(2);
 
     const removed = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'ai_kirae' });
-    expect(countDialogueAIs(removed.members)).toBe(2);
+    expect(countDialogueAIs(removed.members)).toBe(1);
     const added = roomReducer(removed, { type: 'ADD_MEMBER', member: luna });
-    expect(countDialogueAIs(added.members)).toBe(3);
+    expect(countDialogueAIs(added.members)).toBe(2);
     expect(added.members.some((m) => m.id === 'ai_external_luna')).toBe(true);
   });
 
-  it('도구 AI는 대화 AI가 3명이어도 추가된다 (인원 제외)', () => {
+  it('도구 AI는 대화 AI가 2명이어도 추가된다 (인원 제외)', () => {
     const state = fresh();
     const newTool = {
       id: 'tool_new',
@@ -92,7 +92,7 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
       creditsPerRun: 4,
     };
     const next = roomReducer(state, { type: 'ADD_MEMBER', member: newTool });
-    expect(countDialogueAIs(next.members)).toBe(3);
+    expect(countDialogueAIs(next.members)).toBe(2);
     expect(next.members.some((m) => m.id === 'tool_new')).toBe(true);
   });
 
@@ -234,7 +234,7 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
 
     const reset = roomReducer(state, { type: 'RESET_DEMO', now: NOW });
     expect(reset.messages).toHaveLength(5);
-    expect(reset.members).toHaveLength(7);
+    expect(reset.members).toHaveLength(6);
     expect(reset.room.title).toBe('키위 합방');
     expect(reset.room.background.fontId).toBe('montserrat');
     expect(reset.room.translateEnabled).toBe(true);
