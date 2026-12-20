@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>mobile-check</title></head>
+<body style="margin:0;padding:8px;font:13px monospace;background:#fff">
+<pre id="out">measuring…</pre>
+<script>
+(function () {
+  var widths = [390, 360, 320];
+  var results = [];
+  function measureAt(width) {
+    return new Promise(function (resolve) {
+      var f = document.createElement('iframe');
+      f.style.cssText = 'display:block;border:1px solid #ccc;margin:6px 0';
+      f.style.width = width + 'px';
+      f.style.height = '844px';
+      f.src = '/ki-meetup/?mcheck=' + width + '-' + Date.now();
+      f.addEventListener('load', function () {
+        setTimeout(function () {
+          var d = f.contentDocument, w = f.contentWindow;
+          var tab = d.querySelector('[data-testid="tab_chat"]');
+          if (tab) tab.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+          setTimeout(function () {
+            function q(id) { return d.querySelector('[data-testid="' + id + '"]'); }
+            function rect(el) { var r = el.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; }
+            var tb = q('composer_toolbar');
+            var btns = tb ? Array.prototype.map.call(tb.children, function (el) { var x = rect(el); x.txt = el.textContent; return x; }) : [];
+            var comp = q('composer'), send = q('composer_send'), input = q('composer_input');
+            var all = d.querySelectorAll('*');
+            var maxRight = 0;
+            for (var i = 0; i < all.length; i++) { var r = all[i].getBoundingClientRect(); if (r.width > 0 && r.right > maxRight) maxRight = r.right; }
+            results.push({
+              width: width,
+              innerWidth: w.innerWidth,
+              docClientWidth: d.documentElement.clientWidth,
+              docScrollWidth: d.documentElement.scrollWidth,
+              bodyScrollWidth: d.body.scrollWidth,
+              rootScrollWidth: d.getElementById('root') ? d.getElementById('root').scrollWidth : null,
+              maxRight: Math.round(maxRight),
+              noHorizontalOverflow: d.documentElement.scrollWidth <= w.innerWidth,
+              composer: comp ? rect(comp) : null,
+              send: send ? rect(send) : null,
+              sendFitsComposer: comp && send ? rect(send).r <= rect(comp).r : null,
+              toolbar: tb ? rect(tb) : null,
+              toolbarOneRow: btns.length > 0 && btns.every(function (b) { return Math.abs(b.t - btns[0].t) <= 1; }),
+              btnCount: btns.length,
+              btns: btns,
+              inputFont: input ? w.getComputedStyle(input).fontSize : null,
+              inputHeight: input ? rect(input).h : null,
+              viewportMeta: d.querySelector('meta[name=viewport]') ? d.querySelector('meta[name=viewport]').getAttribute('content') : null
+            });
+            document.getElementById('out').textContent = JSON.stringify(results, null, 1);
+            resolve();
+          }, 900);
+        }, 1200);
+      });
+      document.body.appendChild(f);
+    });
+  }
+  widths.reduce(function (p, w) { return p.then(function () { return measureAt(w); }); }, Promise.resolve());
+})();
+</script>
+</body>
+</html>
