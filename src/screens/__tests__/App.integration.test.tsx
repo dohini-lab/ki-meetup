@@ -228,6 +228,72 @@ describe('DOM 통합 1 — URL 초대 링크와 외부 AI 입장 시뮬레이션
 });
 
 // ---------------------------------------------------------------------------
+// 시나리오 1-1 — 실제 라이브 방(isLiveMode)에서는 가짜 샘플 AI 입장 UI를 숨긴다
+// ---------------------------------------------------------------------------
+
+/** Supabase 라이브 방 상태 (HYDRATE_LIVE 이후 meId 있음) */
+function liveState(): RoomState {
+  const base = initRoomState(Date.now(), DEFAULT_AGE_MS);
+  const meId = '9a518133-d176-4c09-9726-0709e71514a8';
+  return roomReducer(base, {
+    type: 'HYDRATE_LIVE',
+    room: { ...base.room, id: 'room-live-1', title: 'Ki-Meetup', inviteCode: 'KIWI-LIVE' },
+    members: [
+      { id: meId, kind: 'human', name: '김키위', color: '#2F8F83', isOwner: true },
+      { id: '11111111-1111-4111-8111-111111111111', kind: 'dialogue_ai', name: 'AI 게스트', color: '#3DBE9C', external: true },
+    ],
+    messages: [],
+    meId,
+  });
+}
+
+describe('DOM 통합 1-1 — 라이브 방에서는 가짜 샘플 AI(루나·코코·모모 등)를 숨긴다', () => {
+  it('초대 모달의 입장 시뮬레이션 버튼과 참여자 관리의 샘플 카탈로그가 라이브 방에서는 보이지 않는다', async () => {
+    mount(liveState());
+    await settle();
+    expect(bodyText()).toContain('사람 (1/2) · AI 게스트 (1/2)');
+
+    // 초대 모달 — 사람/AI URL·토큰 관리는 그대로, 입장 시뮬레이션은 숨김
+    clickTid('open_invite');
+    await settle();
+    expect(tid('invite_modal')).not.toBeNull();
+    expect(tid('simulate_external_ai')).toBeNull();
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.simulateHint);
+    expect(bodyText()).not.toContain('루나');
+    expect(bodyText()).toContain('https://dohini-lab.github.io/ki-meetup/?room=kiwi-live&as=ai&token=ai_inv_9f3c2a71e8d4');
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('invite_modal');
+
+    // 참여자 관리 — 샘플 AI 카탈로그(루나·코코·모모 / 도구 AI 샘플) 대신 안내 문구
+    clickTid('open_members');
+    await settle();
+    expect(tid('members_modal')).not.toBeNull();
+    expect(tid('add_dialogue_ai_external_luna')).toBeNull();
+    expect(tid('add_tool_tool_kling')).toBeNull();
+    expect(bodyText()).not.toContain('루나');
+    expect(bodyText()).not.toContain('코코');
+    expect(bodyText()).not.toContain('모모');
+    expect(bodyText()).toContain(DICTIONARIES.ko.liveInviteOnlyNote);
+  });
+
+  it('데모 모드(비라이브)에서는 기존처럼 입장 시뮬레이션과 샘플 카탈로그가 보인다', async () => {
+    mount(freshState());
+    await settle();
+    clickTid('open_invite');
+    await settle();
+    expect(tid('simulate_external_ai')).not.toBeNull();
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('invite_modal');
+    clickTid('open_members');
+    await settle();
+    expect(tid('add_dialogue_ai_external_luna')).not.toBeNull();
+    expect(tid('add_tool_tool_kling')).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 시나리오 2 — 도구 AI 추가 시 AI 게스트 인원 제외 + 3명째 AI 게스트 유료 안내
 // ---------------------------------------------------------------------------
 

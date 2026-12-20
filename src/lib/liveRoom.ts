@@ -182,6 +182,13 @@ export interface LiveSnapshot {
   meMemberId: string;
 }
 
+/** Supabase room_members.id (UUID v4 형식)인지 — false 면 로컬 데모 전용 멤버(예: 루나·코코·모모·도구 AI 샘플)라 RPC 로 내보낼 수 없다 */
+export const REMOTE_MEMBER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isRemoteMemberId(id: string | null | undefined): boolean {
+  return Boolean(id && REMOTE_MEMBER_ID_PATTERN.test(id));
+}
+
 export interface LiveCallbacks {
   onSnapshot: (snapshot: LiveSnapshot) => void;
   onMessage: (row: LiveMessageRow) => void;

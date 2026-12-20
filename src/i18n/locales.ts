@@ -231,6 +231,8 @@ export const ko = {
   remove: '내보내기',
   externalBadge: '외부 AI',
   limitNote: 'AI 게스트는 2명까지 무료예요. 3명째부터는 유료 플랜이 필요해요.',
+  liveInviteOnlyNote:
+    '라이브 방에서는 초대 링크로 들어온 참여자만 보여요. AI 게스트는 🔗 초대의 외부 AI 전용 URL로 입장해요.',
   candidatePickle: '피클',
   candidateMuse: '뮤즈',
   candidateKirae: '키래',
@@ -484,6 +486,8 @@ export const en: Record<TranslationKey, string> = {
   remove: 'Remove',
   externalBadge: 'External AI',
   limitNote: 'Up to 2 AI Guests are free. The 3rd needs a paid plan.',
+  liveInviteOnlyNote:
+    'In a live room only participants who joined by invite link are shown. AI guests join through the external AI URL in 🔗 Invite.',
   candidatePickle: 'Pickle',
   candidateMuse: 'Muse',
   candidateKirae: 'Kirae',
@@ -733,6 +737,8 @@ export const ja: Record<TranslationKey, string> = {
   remove: '削除',
   externalBadge: '外部AI',
   limitNote: 'AIゲストは2人まで無料です。3人目からは有料プランが必要です。',
+  liveInviteOnlyNote:
+    'ライブルームには招待リンクから入室した参加者だけが表示されます。AIゲストは 🔗 招待 の外部AI専用URLから入室します。',
   candidatePickle: 'Pickle',
   candidateMuse: 'Muse',
   candidateKirae: 'Kirae',
@@ -986,6 +992,8 @@ export const es: Record<TranslationKey, string> = {
   remove: 'Quitar',
   externalBadge: 'IA externa',
   limitNote: 'Hasta 2 IA invitadas son gratis. La 3.ª requiere un plan de pago.',
+  liveInviteOnlyNote:
+    'En una sala en vivo solo se muestran los participantes que entraron por el enlace de invitación. Las IA invitadas entran con la URL para IA externa de 🔗 Invitar.',
   candidatePickle: 'Pickle',
   candidateMuse: 'Muse',
   candidateKirae: 'Kirae',

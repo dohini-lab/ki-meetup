@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { initRoomState, roomReducer } from '../../state/RoomContext';
 import {
+  isRemoteMemberId,
   mapLiveMember,
   mapLiveMessage,
   mapLiveRoom,
@@ -48,6 +49,19 @@ describe('Supabase 공개 기본값과 라이브 방 코드', () => {
     expect(isDemoModeRequested('?room=kiwi-live&demo=1')).toBe(true);
     expect(isDemoModeRequested('')).toBe(false);
     expect(isDemoModeRequested('?room=kiwi-live')).toBe(false);
+  });
+});
+
+describe('로컬 전용 멤버 ID 판별 (kick_room_member RPC 건너뛰기)', () => {
+  it('Supabase room_members UUID만 원격 멤버로 보고, 데모 샘플 ID(ai_pickle·ai_luna·tool_kling 등)는 로컬 전용으로 본다', () => {
+    expect(isRemoteMemberId('9a518133-d176-4c09-9726-0709e71514a8')).toBe(true);
+    expect(isRemoteMemberId('11111111-1111-4111-8111-111111111111')).toBe(true);
+    expect(isRemoteMemberId('ai_pickle')).toBe(false);
+    expect(isRemoteMemberId('ai_luna')).toBe(false);
+    expect(isRemoteMemberId('ai_dialogue_external_luna')).toBe(false);
+    expect(isRemoteMemberId('tool_kling')).toBe(false);
+    expect(isRemoteMemberId('')).toBe(false);
+    expect(isRemoteMemberId(null)).toBe(false);
   });
 });
 

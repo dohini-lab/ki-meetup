@@ -22,10 +22,11 @@ import { colors, radii } from '../theme';
  *  - 외부 AI 전용 참여 URL: 사람 초대 링크 + &as=ai&token=... (일회성 토큰 · 폐기/재발급)
  *  - "외부 AI 입장 시뮬레이션": URL을 받은 외부 AI가 방에 들어오는 흐름 체험
  *    → 대화 AI가 이미 2명이면 3명째 유료 플랜 안내 (결제 미연결)
+ *    → **로컬 데모 모드에서만 노출**. 실제 Supabase 라이브 방에서는 가짜 샘플 AI가 실제 방에 들어오지 않도록 숨긴다.
  */
 export function InviteModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { t } = useI18n();
-  const { room, members, dispatch, addMember } = useRoom();
+  const { room, members, dispatch, addMember, isLiveMode } = useRoom();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 
@@ -124,18 +125,20 @@ export function InviteModal({ visible, onClose }: { visible: boolean; onClose: (
         </View>
       </SectionCard>
 
-      <SectionCard style={{ backgroundColor: colors.mintSoft }}>
-        <Text style={styles.label}>✨ {t('simulateExternalAi')}</Text>
-        <MutedText>{t('simulateHint')}</MutedText>
-        <AppButton
-          small
-          tone="primary"
-          label={`🤖 ${t('simulateExternalAi')} (${nextExternalPreset.name})`}
-          onPress={simulateExternalAi}
-          testID="simulate_external_ai"
-          style={{ alignSelf: 'flex-start' }}
-        />
-      </SectionCard>
+      {!isLiveMode ? (
+        <SectionCard style={{ backgroundColor: colors.mintSoft }}>
+          <Text style={styles.label}>✨ {t('simulateExternalAi')}</Text>
+          <MutedText>{t('simulateHint')}</MutedText>
+          <AppButton
+            small
+            tone="primary"
+            label={`🤖 ${t('simulateExternalAi')} (${nextExternalPreset.name})`}
+            onPress={simulateExternalAi}
+            testID="simulate_external_ai"
+            style={{ alignSelf: 'flex-start' }}
+          />
+        </SectionCard>
+      ) : null}
 
       {notice ? (
         <View

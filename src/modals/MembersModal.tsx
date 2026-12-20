@@ -27,7 +27,7 @@ export function MembersModal({
   onOpenPlans: () => void;
 }) {
   const { t } = useI18n();
-  const { members, addMember, removeMember, me, room } = useRoom();
+  const { members, addMember, removeMember, me, room, isLiveMode } = useRoom();
   const [notice, setNotice] = useState<{ text: string; paywall?: boolean; error?: boolean } | null>(null);
   const isHost = Boolean(me.isOwner);
   const capacity = getDialogueAiCapacity(members, room.plan ?? 'free');
@@ -160,67 +160,78 @@ export function MembersModal({
         </View>
       </SectionCard>
 
-      <SectionCard style={{ borderColor: '#D8D2F6' }}>
-        <Text style={styles.label}>🤖 {t('addDialogueAi')}</Text>
-        <View style={{ gap: 6 }}>
-          {DIALOGUE_AI_PRESETS.map((p) => {
-            const exists = members.some((m) => m.id === p.id);
-            return (
-              <Pressable
-                key={p.id}
-                disabled={exists}
-                onPress={() => tryAdd(p)}
-                accessibilityRole="button"
-                accessibilityLabel={`${t('addDialogueAi')} ${p.name}`}
-                testID={`add_dialogue_${p.id}`}
-                style={[styles.presetRow, exists && { opacity: 0.45 }]}
-              >
-                <Avatar uri={p.avatarUri} size={32} testID={`preset_avatar_${p.id}`} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.presetName}>{p.name}</Text>
-                  <MutedText>{t('externalBadge')} · URL</MutedText>
-                </View>
-                <Badge
-                  label={exists ? '✓' : `+ ${t('invite')}`}
-                  bg={exists ? colors.mint : colors.purpleSoft}
-                  fg={exists ? colors.teal : colors.purple}
-                />
-              </Pressable>
-            );
-          })}
-        </View>
-      </SectionCard>
+      {isLiveMode ? (
+        /* 실제 Supabase 라이브 방: DB에 없는 가짜 샘플 카탈로그(루나·코코·모모 / 도구 AI 샘플)를 숨기고
+           진짜 초대 URL로만 AI가 입장하게 안내한다. */
+        <SectionCard style={{ borderColor: '#D8D2F6' }}>
+          <Text style={styles.label}>🤖 {t('addDialogueAi')}</Text>
+          <MutedText>{t('liveInviteOnlyNote')}</MutedText>
+        </SectionCard>
+      ) : (
+        <>
+          <SectionCard style={{ borderColor: '#D8D2F6' }}>
+            <Text style={styles.label}>🤖 {t('addDialogueAi')}</Text>
+            <View style={{ gap: 6 }}>
+              {DIALOGUE_AI_PRESETS.map((p) => {
+                const exists = members.some((m) => m.id === p.id);
+                return (
+                  <Pressable
+                    key={p.id}
+                    disabled={exists}
+                    onPress={() => tryAdd(p)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t('addDialogueAi')} ${p.name}`}
+                    testID={`add_dialogue_${p.id}`}
+                    style={[styles.presetRow, exists && { opacity: 0.45 }]}
+                  >
+                    <Avatar uri={p.avatarUri} size={32} testID={`preset_avatar_${p.id}`} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.presetName}>{p.name}</Text>
+                      <MutedText>{t('externalBadge')} · URL</MutedText>
+                    </View>
+                    <Badge
+                      label={exists ? '✓' : `+ ${t('invite')}`}
+                      bg={exists ? colors.mint : colors.purpleSoft}
+                      fg={exists ? colors.teal : colors.purple}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </SectionCard>
 
-      <SectionCard style={{ borderColor: '#F0D9A6' }}>
-        <Text style={styles.label}>🛠 {t('addToolAi')}</Text>
-        <View style={{ gap: 6 }}>
-          {TOOL_AI_PRESETS.map((p) => {
-            const exists = members.some((m) => m.id === p.id);
-            return (
-              <Pressable
-                key={p.id}
-                disabled={exists}
-                onPress={() => tryAdd(p)}
-                accessibilityRole="button"
-                accessibilityLabel={t('addToolAi') + ' ' + p.name}
-                testID={`add_tool_${p.id}`}
-                style={[styles.presetRow, exists && { opacity: 0.45 }]}
-              >
-                <Avatar uri={p.avatarUri} size={32} testID={`preset_avatar_${p.id}`} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.presetName}>{p.name}</Text>
-                  <MutedText>{p.labelKey ? t(p.labelKey) : ''}</MutedText>
-                </View>
-                <Badge
-                  label={exists ? '✓' : `+ ${t('addToolAi')}`}
-                  bg={exists ? colors.mint : colors.goldSoft}
-                  fg={exists ? colors.teal : colors.gold}
-                />
-              </Pressable>
-            );
-          })}
-        </View>
-      </SectionCard>
+          <SectionCard style={{ borderColor: '#F0D9A6' }}>
+            <Text style={styles.label}>🛠 {t('addToolAi')}</Text>
+            <View style={{ gap: 6 }}>
+              {TOOL_AI_PRESETS.map((p) => {
+                const exists = members.some((m) => m.id === p.id);
+                return (
+                  <Pressable
+                    key={p.id}
+                    disabled={exists}
+                    onPress={() => tryAdd(p)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('addToolAi') + ' ' + p.name}
+                    testID={`add_tool_${p.id}`}
+                    style={[styles.presetRow, exists && { opacity: 0.45 }]}
+                  >
+                    <Avatar uri={p.avatarUri} size={32} testID={`preset_avatar_${p.id}`} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.presetName}>{p.name}</Text>
+                      <MutedText>{p.labelKey ? t(p.labelKey) : ''}</MutedText>
+                    </View>
+                    <Badge
+                      label={exists ? '✓' : `+ ${t('addToolAi')}`}
+                      bg={exists ? colors.mint : colors.goldSoft}
+                      fg={exists ? colors.teal : colors.gold}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </SectionCard>
+        </>
+      )}
     </ModalSheet>
   );
 }

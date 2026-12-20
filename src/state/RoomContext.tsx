@@ -17,6 +17,7 @@ import {
 } from '../domain/mockData';
 import {
   connectLiveRoom,
+  isRemoteMemberId,
   mapLiveMember,
   mapLiveMessage,
   mapLiveRoom,
@@ -436,6 +437,8 @@ export interface RoomContextValue {
   trial: TrialStatus;
   /** 라이브 방 스냅샷을 기다리는 중인지 (데모 멤버가 전혀 없는 빈 상태) */
   isLoadingLive: boolean;
+  /** 실제 Supabase 라이브 방에 연결됐는지 — false 면 로컬 데모 모드(가짜 AI 입장 시뮬레이션 등 허용) */
+  isLiveMode: boolean;
   dispatch: React.Dispatch<RoomAction>;
   sendMessage: (text: string, locale: Locale, emotion?: EmotionId, attachments?: MessageAttachment[]) => void;
   setEmotion: (memberId: string, emotion: EmotionId) => void;
@@ -640,7 +643,9 @@ export function RoomProvider({
       const activeMeId = liveRef.current?.meMemberId ?? meId;
       if (!canRemoveMember(stateRef.current.members, activeMeId, memberId)) return false;
       const conn = liveRef.current;
-      if (conn) {
+      // kick_room_member RPC 는 Supabase room_members 행(UUID)만 대상으로 한다.
+      // 데모 샘플처럼 DB에 없는 로컬 전용 ID(루나·코코·모모 등)는 서버 호출 없이 로컬에서 즉시 제거한다.
+      if (conn && isRemoteMemberId(memberId)) {
         const ok = await conn.kickMember(memberId);
         if (!ok) return false;
       }
@@ -702,6 +707,7 @@ export function RoomProvider({
       me,
       trial,
       isLoadingLive: Boolean(state.isLoadingLive),
+      isLiveMode: Boolean(state.meId),
       dispatch,
       sendMessage,
       setEmotion,
@@ -719,6 +725,7 @@ export function RoomProvider({
       state,
       me,
       trial,
+      state.meId,
       sendMessage,
       setEmotion,
       addMember,
