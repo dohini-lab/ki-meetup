@@ -158,3 +158,20 @@ live check (?demo=1&v=final only; kiwi-live untouched):
   390px iframe: app_brand Ki-Meetup 16px nowrap single line height 21px width 86px; brandWrap right 187 vs actions left 244 (overlap -57px); scrollWidth=clientWidth=390; header text 'Ki-Meetup DEMO ↻ 🌐 KO ⚙️'
   pull drag physics verified by DOM integration test (translateY(36px) + indicator + transitionDuration 200ms); real touch drag not simulated (tool limit)
 screenshots: browser/kimeet-390-home-brand-2026-12-20-192656.png, browser/kimeet-390-meetup-clock-2026-12-20-192703.png
+
+=== 글씨 크기 4단계 (1단계 14px ~ 4단계 20px) — ⚙️ 설정 상단 · 배경/폰트 모달 연동 (2026-12-20 19:30–19:43 KST) ===
+node: /workspace/scratch/kimeet/node/bin/node v26.15.1 (PATH 추가)
+npx tsc --noEmit -> exit 0
+npx vitest run -> exit 0 (28 files, 277 tests passed; new fontSize.test.tsx 7, App.integration scenario 6-b 1)
+CI=1 npx expo export --platform web --max-workers 1 -> exit 0
+  bundle: dist/_expo/static/js/web/index-aaf5743a63e6301ce7e2f92d061acf90.js (707KB) + index-67d9f3287a55a88635f5ad38206b503e.js (282KB)
+  scales 1.0/1.14/1.29/1.43 -> bubble 14/16/18/20px; chip label fonts 14/16/18/20px
+main 2d5b52e -> 78552ad -> fac980a pushed; gh-pages 33433ff -> e82eb02 -> c3622d0 pushed; GitHub Pages built c3622d0 (2026-12-20T10:40:57Z, index-aaf5743a...js)
+live check (?demo=1 only; kiwi-live untouched):
+  settings top section 글씨 크기: chips 1단계/2단계/3단계/4단계 label fontSize 14px/16px/18px/20px, preview 14px->20px
+  level4: home stage title 28.15px subtitle 20.78px; chat bubble 20px line 29px; composer input 23px line 31px
+  reload -> settings 4단계 [checked] persisted (localStorage kimeetup.fontSize), stage still 28.15/20.78px
+  background/font modal: same 4단계 selected -> click 2단계 -> settings shows 2단계 -> back to 4단계
+  stage layers grown with scale; at level4 title/subtitle fitW & fitH true; 320px/390px iframe scrollWidth=innerWidth=320/390, no clipping
+  note: separate FontPickerModal.tsx did not exist; font picker lives in BackgroundEditModal.tsx so size chips were added there
+screenshots: browser/kimeet-settings-fontsize-level1-2026-12-20-193714.png, kimeet-settings-fontsize-level4-2026-12-20-193724.png, kimeet-chat-fontsize-level4-2026-12-20-193754.png, kimeet-fontpicker-fontsize-level4-fixed-2026-12-20-194120.png, kimeet-home-fontsize-level4-2026-12-20-194142.png
