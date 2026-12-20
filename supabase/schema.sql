@@ -20,7 +20,6 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   nickname text not null check (char_length(nickname) between 1 and 30),
   avatar_url text,
-  bio text not null default '' check (char_length(bio) <= 60),
   locale text not null default 'ko' check (locale in ('ko', 'en', 'ja', 'es')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

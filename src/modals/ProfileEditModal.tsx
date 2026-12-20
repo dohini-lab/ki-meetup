@@ -13,8 +13,6 @@ import { useI18n, type TranslationKey } from '../i18n';
 import { useRoom } from '../state/RoomContext';
 import { colors, radii, SYSTEM_FONT } from '../theme';
 
-const BIO_MAX = 60;
-
 const ERROR_KEY: Record<NicknameErrorCode, TranslationKey> = {
   required: 'nicknameErrRequired',
   too_short: 'nicknameErrShort',
@@ -37,7 +35,6 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
   const [nickname, setNickname] = useState(me.name);
   const [avatarUri, setAvatarUri] = useState<string | undefined>(me.avatarUri);
   const [avatarRing, setAvatarRing] = useState<AvatarRingId | undefined>(me.avatarRing);
-  const [bio, setBio] = useState(me.bio);
   const [emotion, setEmotion] = useState<EmotionId | undefined>(me.emotion);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -50,7 +47,6 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
       setNickname(me.name);
       setAvatarUri(me.avatarUri);
       setAvatarRing(me.avatarRing);
-      setBio(me.bio);
       setEmotion(me.emotion);
       setPhotoError(null);
       setNotice(null);
@@ -111,7 +107,6 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
       name: nickname,
       avatarUri,
       avatarRing,
-      bio: bio.slice(0, BIO_MAX),
       emotion,
     });
     onClose();
@@ -160,9 +155,6 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={styles.previewName} numberOfLines={1}>
               {nickname || '—'}
-            </Text>
-            <Text style={styles.previewBio} numberOfLines={2}>
-              {bio || t('bioPlaceholder')}
             </Text>
             <Text style={styles.previewMeta}>
               {t('roleHuman')} · {t('owner')}
@@ -285,23 +277,6 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
       </SectionCard>
 
       <SectionCard>
-        <View style={styles.rowBetween}>
-          <Text style={styles.label}>{t('bioLabel')}</Text>
-          <Text style={styles.counter}>{t('bioCounter', { n: bio.length })}</Text>
-        </View>
-        <TextInput
-          testID="bio_input"
-          value={bio}
-          onChangeText={(v) => setBio(v.slice(0, BIO_MAX))}
-          placeholder={t('bioPlaceholder')}
-          placeholderTextColor={colors.muted}
-          maxLength={BIO_MAX}
-          multiline
-          style={[styles.input, { minHeight: 64, textAlignVertical: 'top' }]}
-        />
-      </SectionCard>
-
-      <SectionCard>
         <Text style={styles.label}>{t('defaultEmotionLabel')}</Text>
         <View style={styles.emotionGrid}>
           {EMOTIONS.map((em) => {
@@ -340,10 +315,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: colors.text,
-  },
-  previewBio: {
-    fontSize: 12,
-    color: colors.muted,
   },
   previewMeta: {
     fontSize: 11,
@@ -457,16 +428,6 @@ const styles = StyleSheet.create({
   },
   ringCaption: {
     fontSize: 10,
-    fontWeight: '700',
-    color: colors.muted,
-  },
-  rowBetween: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  counter: {
-    fontSize: 11,
     fontWeight: '700',
     color: colors.muted,
   },

@@ -36,7 +36,6 @@ export function MembersModal({
     kind: preset.kind,
     name: preset.name,
     color: preset.color,
-    bio: preset.bio,
     language: preset.language,
     creditsPerRun: preset.creditsPerRun,
     external: preset.external,

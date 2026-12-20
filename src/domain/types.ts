@@ -27,7 +27,6 @@ export interface Member {
   avatarRing?: AvatarRingId;
   /** 레거시 색상(아바타는 Avatar 컴포넌트가 링·기본값으로 렌더) */
   color: string;
-  bio: string;
   emotion?: EmotionId;
   isOwner?: boolean;
   /** AI가 주로 쓰는 언어 (번역 데모용) */

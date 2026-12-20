@@ -11,13 +11,13 @@ import {
 import type { Member } from '../types';
 
 const members: Member[] = [
-  { id: 'u_kiwi', kind: 'human', name: '김키위', color: '#000', bio: '' },
-  { id: 'u_minji', kind: 'human', name: '민지', color: '#000', bio: '' },
-  { id: 'ai_pickle', kind: 'dialogue_ai', name: '피클', color: '#000', bio: '' },
-  { id: 'ai_muse', kind: 'dialogue_ai', name: '뮤즈', color: '#000', bio: '' },
-  { id: 'ai_kirae', kind: 'dialogue_ai', name: '키래', color: '#000', bio: '' },
-  { id: 'tool_kling', kind: 'tool_ai', name: '클링', color: '#000', bio: '', creditsPerRun: 5 },
-  { id: 'tool_higgs', kind: 'tool_ai', name: '힉스필드', color: '#000', bio: '', creditsPerRun: 3 },
+  { id: 'u_kiwi', kind: 'human', name: '김키위', color: '#000' },
+  { id: 'u_minji', kind: 'human', name: '민지', color: '#000' },
+  { id: 'ai_pickle', kind: 'dialogue_ai', name: '피클', color: '#000' },
+  { id: 'ai_muse', kind: 'dialogue_ai', name: '뮤즈', color: '#000' },
+  { id: 'ai_kirae', kind: 'dialogue_ai', name: '키래', color: '#000' },
+  { id: 'tool_kling', kind: 'tool_ai', name: '클링', color: '#000', creditsPerRun: 5 },
+  { id: 'tool_higgs', kind: 'tool_ai', name: '힉스필드', color: '#000', creditsPerRun: 3 },
 ];
 
 describe('@멘션 자동완성', () => {
@@ -142,8 +142,8 @@ describe('@멘션 파싱 · 지목 응답 제어', () => {
   it('AI 자동 턴 상한은 3턴으로 고정', () => {
     const manyAis: Member[] = [
       ...members,
-      { id: 'ai_4', kind: 'dialogue_ai', name: '루나', color: '#000', bio: '' },
-      { id: 'ai_5', kind: 'dialogue_ai', name: '코코', color: '#000', bio: '' },
+      { id: 'ai_4', kind: 'dialogue_ai', name: '루나', color: '#000' },
+      { id: 'ai_5', kind: 'dialogue_ai', name: '코코', color: '#000' },
     ];
     const result = resolveResponders('다 같이 얘기해', manyAis, 'ko');
     expect(result.responderIds).toHaveLength(5);

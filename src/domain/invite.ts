@@ -44,7 +44,6 @@ export function buildExternalAiMember(
     kind: 'dialogue_ai',
     name: preset.name,
     color: preset.color,
-    bio: preset.bio,
     language: preset.language,
     external: true,
     emotion: 'happy',

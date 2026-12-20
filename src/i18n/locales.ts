@@ -116,9 +116,6 @@ export const ko = {
   avatarPhotoError: '사진을 불러오지 못했어요. 권한을 확인해 주세요.',
   avatarPhotoSelected: '사진을 선택했어요',
   avatarRestored: '기본 아바타로 돌아왔어요',
-  bioLabel: '소개',
-  bioPlaceholder: '짧은 소개를 적어 보세요 (최대 60자)',
-  bioCounter: '{n} / 60',
   defaultEmotionLabel: '기본 감정',
 
   // background
@@ -343,9 +340,6 @@ export const en: Record<TranslationKey, string> = {
   avatarPhotoError: "Couldn't load the photo. Please check permissions.",
   avatarPhotoSelected: 'Photo selected',
   avatarRestored: 'Back to the default avatar',
-  bioLabel: 'Bio',
-  bioPlaceholder: 'Write a short bio (up to 60 chars)',
-  bioCounter: '{n} / 60',
   defaultEmotionLabel: 'Default mood',
 
   backgroundTitle: 'Room background',
@@ -559,9 +553,6 @@ export const ja: Record<TranslationKey, string> = {
   avatarPhotoError: '写真を読み込めませんでした。権限を確認してください。',
   avatarPhotoSelected: '写真を選びました',
   avatarRestored: 'デフォルトアバターに戻りました',
-  bioLabel: '紹介',
-  bioPlaceholder: '短い紹介を書いてみましょう（最大60文字）',
-  bioCounter: '{n} / 60',
   defaultEmotionLabel: '基本の気分',
 
   backgroundTitle: '合房の背景',
@@ -778,9 +769,6 @@ export const es: Record<TranslationKey, string> = {
   avatarPhotoError: 'No se pudo cargar la foto. Revisa los permisos.',
   avatarPhotoSelected: 'Foto seleccionada',
   avatarRestored: 'De vuelta al avatar predeterminado',
-  bioLabel: 'Presentación',
-  bioPlaceholder: 'Escribe una breve presentación (máx. 60 caracteres)',
-  bioCounter: '{n} / 60',
   defaultEmotionLabel: 'Ánimo por defecto',
 
   backgroundTitle: 'Fondo de la sala',

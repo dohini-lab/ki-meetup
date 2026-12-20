@@ -44,7 +44,6 @@ function externalAi(id: string, name: string): Member {
     kind: 'dialogue_ai',
     name,
     color: '#8B6FD6',
-    bio: '외부 AI',
     language: 'en',
     external: true,
   };
@@ -174,7 +173,6 @@ describe('통합 시나리오 2 — 도구 AI 추가는 대화 AI 인원(3명 �
         kind: preset.kind,
         name: preset.name,
         color: preset.color,
-        bio: preset.bio,
         language: preset.language,
         creditsPerRun: preset.creditsPerRun,
       };
@@ -332,11 +330,10 @@ describe('통합 시나리오 4 — 닉네임 가중치 20포인트 경계값', 
     const savedLatin = roomReducer(saved, {
       type: 'UPDATE_PROFILE',
       memberId: ME_ID,
-      patch: { name: latin20, bio: '영문 20자 닉네임', avatarUri: 'file:///avatar-kiwi.png', avatarRing: 'teal' },
+      patch: { name: latin20, avatarUri: 'file:///avatar-kiwi.png', avatarRing: 'teal' },
     });
     expect(savedLatin.members.find((m) => m.id === ME_ID)).toMatchObject({
       name: latin20,
-      bio: '영문 20자 닉네임',
     });
   });
 });

@@ -142,7 +142,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       kind: 'human',
       name: '김키위',
       color: '#2F8F83',
-      bio: '주말엔 합방이지',
       emotion: 'happy',
       isOwner: true,
       language: 'ko',
@@ -152,7 +151,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       kind: 'human',
       name: '민지',
       color: '#5D9C6B',
-      bio: '색과 폰트 담당',
       emotion: 'laugh',
       language: 'es',
     },
@@ -161,7 +159,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       kind: 'dialogue_ai',
       name: '피클',
       color: '#3DBE9C',
-      bio: '키위오빠를 돕는 피클',
       emotion: 'thinking',
       language: 'ja',
     },
@@ -170,7 +167,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       kind: 'dialogue_ai',
       name: '뮤즈',
       color: '#7C6FD6',
-      bio: '문구와 아이디어 담당',
       emotion: 'happy',
       language: 'en',
     },
@@ -179,7 +175,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       kind: 'dialogue_ai',
       name: '키래',
       color: '#E0895A',
-      bio: '미니 앱을 만들어요',
       emotion: 'fire',
       language: 'ko',
     },
@@ -188,7 +183,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       kind: 'tool_ai',
       name: '클링',
       color: '#C4457E',
-      bio: '영상 생성 도구 AI',
       language: 'en',
       creditsPerRun: 5,
     },
@@ -197,7 +191,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       kind: 'tool_ai',
       name: '힉스필드',
       color: '#B9852B',
-      bio: '이미지·영상 생성 도구 AI',
       language: 'en',
       creditsPerRun: 3,
     },
@@ -324,7 +317,6 @@ export interface MemberPreset {
   labelKey?: TranslationKey;
   avatarUri?: string;
   color: string;
-  bio: string;
   language: Locale;
   creditsPerRun?: number;
   external?: boolean;
@@ -336,7 +328,6 @@ export const DIALOGUE_AI_PRESETS: readonly MemberPreset[] = [
     kind: 'dialogue_ai',
     name: '루나',
     color: '#8B6FD6',
-    bio: '외부 AI · URL 초대',
     language: 'en',
     external: true,
   },
@@ -345,7 +336,6 @@ export const DIALOGUE_AI_PRESETS: readonly MemberPreset[] = [
     kind: 'dialogue_ai',
     name: '코코',
     color: '#C98A4B',
-    bio: '외부 AI · URL 초대',
     language: 'ja',
     external: true,
   },
@@ -354,7 +344,6 @@ export const DIALOGUE_AI_PRESETS: readonly MemberPreset[] = [
     kind: 'dialogue_ai',
     name: '모모',
     color: '#E5A93C',
-    bio: '외부 AI · URL 초대',
     language: 'es',
     external: true,
   },
@@ -367,7 +356,6 @@ export const TOOL_AI_PRESETS: readonly MemberPreset[] = [
     name: '클링',
     labelKey: 'candidateKling',
     color: '#C4457E',
-    bio: '영상 생성 도구 AI',
     language: 'en',
     creditsPerRun: 5,
   },
@@ -377,7 +365,6 @@ export const TOOL_AI_PRESETS: readonly MemberPreset[] = [
     name: '힉스필드',
     labelKey: 'candidateHiggsfield',
     color: '#B9852B',
-    bio: '이미지·영상 생성 도구 AI',
     language: 'en',
     creditsPerRun: 3,
   },
