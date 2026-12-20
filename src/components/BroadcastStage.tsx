@@ -41,15 +41,20 @@ export function BroadcastStage({
   const titleSize = Math.max(13, 42 * scale) * textScale;
   const subtitleSize = Math.max(10, 31 * scale) * textScale;
   // 글씨 크기가 커져도 제목·자막이 레이어 높이에 잘리지 않도록 레이어 박스도 같은 비율로 키운다 (중심 위치 유지)
-  const layerScale = textScale * 1.1;
+  //  - 좁은 화면(320px)에서도 최소 글자 크기(제목 13px · 자막 10px)의 줄 높이가 들어가도록 1.6배 여유를 둔다
+  const layerScale = textScale * 1.6;
   const layerHeight = TITLE_LAYER_HEIGHT * layerScale;
   const titleLayerBox = {
     top: `${TITLE_LAYER_CENTER - layerHeight / 2}%`,
     height: `${layerHeight}%`,
   };
+  //  - 4단계에서는 자막 좌우 여백을 줄여 320px 폭에서도 문장이 잘리지 않게 한다
+  const subtitleInset = Math.max(0, 5 - (textScale - 1) * 12);
   const subtitleLayerBox = {
     top: `${SUBTITLE_LAYER_CENTER - layerHeight / 2}%`,
     height: `${layerHeight}%`,
+    left: `${subtitleInset}%`,
+    right: `${subtitleInset}%`,
   };
 
   // 밝기: 1 미만이면 어둡게, 1 초과면 밝게 (과보정 방지 상한)
@@ -156,8 +161,6 @@ const styles = StyleSheet.create({
   },
   subtitleLayer: {
     position: 'absolute',
-    left: '5%',
-    right: '5%',
     alignItems: 'center',
     justifyContent: 'center',
   },
