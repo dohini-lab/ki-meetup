@@ -110,6 +110,19 @@ export function canRemoveMember(
 }
 
 /**
+ * 내보내기(킥) 진행 중인 멤버 id 를 서버 목록에서 걸러 낸다.
+ *  - 낙관적으로 지운 순간부터 서버 삭제가 반영된 스냅샷이 돌아오기 전까지,
+ *    늦게 도착한 스냅샷·실시간 갱신이 방금 내보낸 멤버를 되살리지 못하게 한다.
+ */
+export function filterOutKickedMembers<T extends { id: string }>(
+  rows: readonly T[],
+  kickingIds: ReadonlySet<string>,
+): T[] {
+  if (kickingIds.size === 0) return [...rows];
+  return rows.filter((row) => !kickingIds.has(row.id));
+}
+
+/**
  * 카드 편집 권한
  *  - 사람 참여자 카드: 본인(me)만 편집할 수 있다 (다른 사람 카드는 클릭 불가).
  *  - AI 멤버(대화 AI 게스트·도구 AI) 카드: 본인(AI 게스트로 입장한 경우) 또는 방장(호스트)이 꾸밀 수 있다.
@@ -152,6 +165,11 @@ export type RoomAction =
   | { type: 'SET_EMOTION'; memberId: string; emotion: EmotionId }
   | { type: 'ADD_MEMBER'; member: Member }
   | { type: 'REMOVE_MEMBER'; memberId: string }
+  /**
+   * 낙관적 내보내기 롤백 — DB RPC(kick_room_member) 실패 시 방금 지운 멤버를
+   * 원래 자리(index) 그대로 되돌린다.
+   */
+  | { type: 'RESTORE_MEMBER'; member: Member; index: number }
   | {
       type: 'UPDATE_PROFILE';
       memberId: string;
@@ -330,6 +348,14 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
     case 'REMOVE_MEMBER': {
       if (!canRemoveMember(state.members, currentMeId(state), action.memberId)) return state;
       return { ...state, members: state.members.filter((m) => m.id !== action.memberId) };
+    }
+
+    case 'RESTORE_MEMBER': {
+      // 롤백 전용 — 이미 있는 멤버는 중복 추가하지 않는다
+      if (state.members.some((m) => m.id === action.member.id)) return state;
+      const next = [...state.members];
+      next.splice(Math.min(Math.max(action.index, 0), next.length), 0, action.member);
+      return { ...state, members: next };
     }
 
     case 'UPDATE_PROFILE': {
@@ -558,6 +584,8 @@ export interface RoomContextValue {
   setEmotion: (memberId: string, emotion: EmotionId) => void;
   addMember: (member: Member) => boolean;
   removeMember: (memberId: string) => Promise<boolean>;
+  /** 지금 내보내기(DB RPC) 진행 중인 멤버 id — 중복 클릭 방지·로딩 표시용 */
+  kickingMemberId: string | null;
   /** 로컬 미리보기 전용 — DB 저장 없이 방 상태에만 반영한다 (모달에서 고르는 중 / 취소 시 되돌리기) */
   previewProfile: (memberId: string, patch: ProfilePatch) => void;
   /** 내 프로필 저장(로컬 + 라이브 DB) */
@@ -669,10 +697,15 @@ export function RoomProvider({
             }
             return m;
           });
+          // 서버 스냅샷에 이미 없는 내보내기 id 는 추적을 끝내고, 아직 남아 있는(늦게 도착한 스냅샷) id 는 숨긴다.
+          const serverIds = new Set(snap.members.map((r) => r.id));
+          for (const id of Array.from(kickingIdsRef.current)) {
+            if (!serverIds.has(id)) kickingIdsRef.current.delete(id);
+          }
           dispatch({
             type: 'HYDRATE_LIVE',
             room: mapLiveRoom(snap.room, fallback, code, fallback.replyLength),
-            members: mappedMembers,
+            members: filterOutKickedMembers(mappedMembers, kickingIdsRef.current),
             messages: snap.messages.map(mapLiveMessage),
             meId: snap.meMemberId,
           });
@@ -681,7 +714,13 @@ export function RoomProvider({
           if (!cancelled) dispatch({ type: 'UPSERT_MESSAGE', message: mapLiveMessage(row), clientId });
         },
         onMembers: (rows: LiveMemberRow[]) => {
-          if (!cancelled) dispatch({ type: 'SYNC_MEMBERS', members: rows.map(mapLiveMember) });
+          if (cancelled) return;
+          const serverIds = new Set(rows.map((r) => r.id));
+          for (const id of Array.from(kickingIdsRef.current)) {
+            if (!serverIds.has(id)) kickingIdsRef.current.delete(id);
+          }
+          const visible = filterOutKickedMembers(rows, kickingIdsRef.current).map(mapLiveMember);
+          dispatch({ type: 'SYNC_MEMBERS', members: visible });
         },
         onRoom: (row: LiveRoomRow) => {
           if (!cancelled) dispatch({ type: 'SYNC_ROOM_ROW', row, code });
@@ -731,6 +770,11 @@ export function RoomProvider({
     if (conn) void conn.updateDisplayName(nextName);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locale, currentMe?.id, currentMe?.name, currentMe?.isOwner]);
+
+  // 내보내기 진행 중인 멤버 id — 낙관적 제거 후 서버 응답을 기다리는 동안
+  // 늦게 도착한 스냅샷·실시간 갱신(SYNC_MEMBERS)이 멤버를 되살리지 않게 막는 필터로도 쓴다.
+  const kickingIdsRef = useRef<Set<string>>(new Set());
+  const [kickingMemberId, setKickingMemberId] = useState<string | null>(null);
 
   const optimisticSeqRef = useRef(0);
   const sendMessage = useCallback(
@@ -798,17 +842,38 @@ export function RoomProvider({
 
   const removeMember = useCallback(
     async (memberId: string): Promise<boolean> => {
+      const current = stateRef.current;
       const activeMeId = liveRef.current?.meMemberId ?? meId;
-      if (!canRemoveMember(stateRef.current.members, activeMeId, memberId)) return false;
+      if (!canRemoveMember(current.members, activeMeId, memberId)) return false;
       const conn = liveRef.current;
       // kick_room_member RPC 는 Supabase room_members 행(UUID)만 대상으로 한다.
       // 데모 샘플처럼 DB에 없는 로컬 전용 ID(루나·코코·모모 등)는 서버 호출 없이 로컬에서 즉시 제거한다.
-      if (conn && isRemoteMemberId(memberId)) {
-        const ok = await conn.kickMember(memberId);
-        if (!ok) return false;
-      }
+      const needsServerKick = Boolean(conn && isRemoteMemberId(memberId));
+      if (needsServerKick && kickingIdsRef.current.has(memberId)) return false; // 이미 내보내는 중 (중복 클릭 방지)
+
+      const index = current.members.findIndex((m) => m.id === memberId);
+      const target = current.members[index];
+
+      // 1) 클릭 즉시 로컬 목록에서 뺀다 → 참여자 관리 모달과 홈 참여자 그리드가 0ms 로 갱신된다.
+      if (needsServerKick) kickingIdsRef.current.add(memberId);
       dispatch({ type: 'REMOVE_MEMBER', memberId });
-      return true;
+      if (!needsServerKick) return true;
+
+      // 2) DB 반영(kick_room_member RPC) — 실패하면 방금 지운 멤버를 원래 자리로 되돌린다(롤백).
+      setKickingMemberId(memberId);
+      try {
+        const ok = await conn!.kickMember(memberId);
+        if (!ok) {
+          kickingIdsRef.current.delete(memberId);
+          if (target) dispatch({ type: 'RESTORE_MEMBER', member: target, index: Math.max(index, 0) });
+          return false;
+        }
+        // 성공: 최신 멤버 목록 재조회는 kickMember 가 백그라운드로 돌린다.
+        // (응답이 늦거나 실패해도 이미 사라진 화면은 그대로 유지된다)
+        return true;
+      } finally {
+        setKickingMemberId((prev) => (prev === memberId ? null : prev));
+      }
     },
     [meId],
   );
@@ -927,6 +992,7 @@ export function RoomProvider({
       setEmotion,
       addMember,
       removeMember,
+      kickingMemberId,
       previewProfile,
       updateProfile,
       updateMemberProfile,
@@ -947,6 +1013,7 @@ export function RoomProvider({
       setEmotion,
       addMember,
       removeMember,
+      kickingMemberId,
       previewProfile,
       updateProfile,
       updateMemberProfile,

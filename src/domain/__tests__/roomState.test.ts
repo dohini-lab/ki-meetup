@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { countDialogueAIs, getTrialStatus } from '../pricing';
-import { canRemoveMember, initRoomState, ROOM_TITLE_MAX, roomReducer, type RoomState } from '../../state/RoomContext';
+import {
+  canRemoveMember,
+  filterOutKickedMembers,
+  initRoomState,
+  ROOM_TITLE_MAX,
+  roomReducer,
+  type RoomState,
+} from '../../state/RoomContext';
 
 const NOW = new Date('2026-12-20T05:00:00.000Z').getTime(); // 2026-12-20 14:00 KST
 
@@ -119,6 +126,34 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
     // AI 게스트·도구 AI도 호스트가 내보낼 수 있다
     expect(canRemoveMember(state.members, 'u_kiwi', 'ai_pickle')).toBe(true);
     expect(canRemoveMember(state.members, 'u_kiwi', 'tool_kling')).toBe(true);
+  });
+
+  it('내보내기 낙관적 제거: 클릭 즉시 목록에서 빠지고, RPC 실패 롤백(RESTORE_MEMBER)은 원래 자리·순서 그대로 되돌린다', () => {
+    const state = fresh();
+    const before = state.members.map((m) => m.id);
+    const index = before.indexOf('u_minji');
+    const target = state.members[index]!;
+
+    // 1) 낙관적 제거 — 비동기 RPC 응답을 기다리지 않고 즉시 목록에서 사라진다
+    const optimistic = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'u_minji' });
+    expect(optimistic.members.some((m) => m.id === 'u_minji')).toBe(false);
+    expect(optimistic.members.map((m) => m.id)).toEqual(before.filter((id) => id !== 'u_minji'));
+
+    // 2) 실패 롤백 — 원래 순서·자리 그대로 되돌아온다
+    const rolledBack = roomReducer(optimistic, { type: 'RESTORE_MEMBER', member: target, index });
+    expect(rolledBack.members.map((m) => m.id)).toEqual(before);
+
+    // 이미 있는 멤버는 중복으로 되살리지 않는다
+    expect(roomReducer(rolledBack, { type: 'RESTORE_MEMBER', member: target, index })).toBe(rolledBack);
+  });
+
+  it('내보내기 진행 중인 멤버는 늦게 도착한 서버 스냅샷·실시간 목록에서 걸러져 되살아나지 않는다', () => {
+    const state = fresh();
+    const kicking = new Set(['u_minji']);
+    expect(filterOutKickedMembers(state.members, kicking).some((m) => m.id === 'u_minji')).toBe(false);
+    expect(filterOutKickedMembers(state.members, kicking)).toHaveLength(state.members.length - 1);
+    // 진행 중인 멤버가 없으면 그대로 돌려준다
+    expect(filterOutKickedMembers(state.members, new Set()).map((m) => m.id)).toEqual(state.members.map((m) => m.id));
   });
 
   it('방장이 아닌 참여자는 다른 사람을 내보낼 수 없다', () => {

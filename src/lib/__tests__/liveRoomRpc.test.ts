@@ -13,9 +13,15 @@ const mock = vi.hoisted(() => {
     insertCalls: [] as Record<string, unknown>[],
     failInsert: false,
     failSnapshot: false,
+    /** 내보내기(kick) 테스트 — RPC 실패 모드 */
+    failKick: false,
+    /** true 면 room_members 재조회를 releaseMembers() 가 불릴 때까지 붙잡아 둔다(백그라운드 재조회 검증) */
+    deferMembers: false,
+    releaseMembers: null as null | (() => void),
   };
 
-  function makeQuery(resolver: () => { data: unknown; error: { message?: string } | null }) {
+  type QueryResult = { data: unknown; error: { message?: string } | null };
+  function makeQuery(resolver: () => QueryResult | Promise<QueryResult>) {
     const q: Record<string, unknown> = {};
     q.select = () => q;
     q.eq = () => q;
@@ -26,6 +32,20 @@ const mock = vi.hoisted(() => {
       Promise.resolve(resolver()).then(onFulfilled, onRejected);
     return q;
   }
+
+  function membersResult(): QueryResult {
+    return { data: state.memberRows.map((r) => ({ ...r })), error: null };
+  }
+
+  /** 내보내기 후 백그라운드 멤버 재조회를 일부러 지연시킨다 */
+  const deferredMembersResult = (): Promise<QueryResult> =>
+    new Promise<QueryResult>((resolve) => {
+      state.releaseMembers = () => {
+        state.deferMembers = false;
+        state.releaseMembers = null;
+        resolve(membersResult());
+      };
+    });
 
   const roomRow = {
     id: 'room-uuid-1',
@@ -60,6 +80,11 @@ const mock = vi.hoisted(() => {
         }
         return Promise.resolve({ data: true, error: null });
       }
+      if (name === 'kick_room_member') {
+        if (state.failKick) return Promise.resolve({ data: null, error: { message: 'NOT_ROOM_OWNER' } });
+        state.memberRows = state.memberRows.filter((r) => r.id !== args.p_member_id);
+        return Promise.resolve({ data: true, error: null });
+      }
       return Promise.resolve({ data: null, error: { message: 'unexpected rpc' } });
     },
     from: (table: string) => {
@@ -67,7 +92,9 @@ const mock = vi.hoisted(() => {
         return makeQuery(() => ({ data: null, error: { message: 'snapshot failed' } }));
       }
       if (table === 'rooms') return makeQuery(() => ({ data: roomRow, error: null }));
-      if (table === 'room_members') return makeQuery(() => ({ data: state.memberRows.map((r) => ({ ...r })), error: null }));
+      if (table === 'room_members') {
+        return makeQuery(() => (state.deferMembers ? deferredMembersResult() : membersResult()));
+      }
       if (table === 'messages') {
         const q = makeQuery(() => ({ data: state.messageRows.map((r) => ({ ...r })), error: null }));
         q.insert = (payload: Record<string, unknown>) => {
@@ -132,6 +159,9 @@ afterEach(() => {
   mock.state.insertCalls.length = 0;
   mock.state.failInsert = false;
   mock.state.failSnapshot = false;
+  mock.state.failKick = false;
+  mock.state.deferMembers = false;
+  mock.state.releaseMembers = null;
 });
 
 async function connectWith(
@@ -261,6 +291,44 @@ describe('라이브 멤버 프로필 저장 RPC (update_member_profile)', () => 
     expect(await c!.updateMemberProfile('ai_pickle', { displayName: '루나' })).toBe(false);
     expect(await c!.updateMemberProfile('a1000000-0000-4000-8000-000000000002', { displayName: '   ' })).toBe(false);
     expect(mock.state.rpcCalls.filter((x) => x.name === 'update_member_profile')).toHaveLength(0);
+  });
+});
+
+describe('호스트 참여자 내보내기 (kick_room_member) — 즉시 반영', () => {
+  it('RPC 성공 직후 멤버 재조회를 기다리지 않고 true 를 돌려주고, 최신 목록은 백그라운드로 onMembers 에 반영된다', async () => {
+    const onMembers = vi.fn();
+    const c = await connectWith(onMembers);
+    expect(c).not.toBeNull();
+
+    // 멤버 재조회를 일부러 붙잡아 두고도 kickMember 가 즉시 성공을 돌려주는지 확인
+    mock.state.deferMembers = true;
+    const t0 = Date.now();
+    const ok = await c!.kickMember('a1000000-0000-4000-8000-000000000002');
+    expect(ok).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(500); // 재조회 완료를 기다리지 않는다
+    expect(onMembers).not.toHaveBeenCalled(); // 아직 백그라운드 재조회는 진행 중
+    expect(mock.state.rpcCalls.find((x) => x.name === 'kick_room_member')?.args).toEqual({
+      p_room_id: 'room-uuid-1',
+      p_member_id: 'a1000000-0000-4000-8000-000000000002',
+    });
+
+    // 재조회가 끝나면 내보낸 멤버가 빠진 최신 목록이 onMembers 로 온다
+    mock.state.releaseMembers?.();
+    await vi.waitFor(() => expect(onMembers).toHaveBeenCalledTimes(1));
+    const rows = onMembers.mock.calls[0]![0] as LiveMemberRow[];
+    expect(rows.some((r) => r.id === 'a1000000-0000-4000-8000-000000000002')).toBe(false);
+    expect(rows.some((r) => r.id === 'a1000000-0000-4000-8000-000000000001')).toBe(true);
+  });
+
+  it('방장 본인은 내보낼 수 없고, RPC 실패 시 false 를 돌려준다 (호출자가 낙관적 제거를 롤백)', async () => {
+    const c = await connectWith(vi.fn());
+    expect(await c!.kickMember('a1000000-0000-4000-8000-000000000001')).toBe(false); // 자기 자신(방장)
+    expect(mock.state.rpcCalls.filter((x) => x.name === 'kick_room_member')).toHaveLength(0);
+
+    mock.state.failKick = true;
+    expect(await c!.kickMember('a1000000-0000-4000-8000-000000000002')).toBe(false);
+    // 실패 시에는 DB 목록이 그대로다
+    expect(mock.state.memberRows).toHaveLength(2);
   });
 });
 

@@ -591,13 +591,22 @@ export async function connectLiveRoom(opts: {
           p_member_id: memberId,
         });
         if (rpc.error || rpc.data !== true) return false;
-        // 로컬 상태는 호출한 쪽에서 바로 지우고, 여기서는 최신 멤버 목록을 다시 읽어 맞춘다.
-        const res = await client
-          .from('room_members')
-          .select('*')
-          .eq('room_id', roomId)
-          .order('joined_at', { ascending: true });
-        if (!res.error && res.data) callbacks.onMembers(res.data as LiveMemberRow[]);
+        // RPC 성공 직후 바로 true 를 돌려준다 — 예전처럼 멤버 목록 재조회를 await 하면
+        // 그 조회가 늦거나 실패할 때 호출한 쪽의 즉시 제거가 그만큼(또는 영영) 미뤄진다.
+        // 최신 멤버 목록은 백그라운드로 다시 읽어 다른 기기·서버 상태와 맞춘다.
+        void Promise.resolve(
+          client
+            .from('room_members')
+            .select('*')
+            .eq('room_id', roomId)
+            .order('joined_at', { ascending: true }),
+        )
+          .then((res) => {
+            if (!res.error && res.data) callbacks.onMembers(res.data as LiveMemberRow[]);
+          })
+          .catch(() => {
+            // 백그라운드 재조회 실패는 무시 — 이미 성공한 내보내기에는 영향 없다
+          });
         return true;
       } catch {
         return false;

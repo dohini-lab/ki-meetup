@@ -27,8 +27,10 @@ export function MembersModal({
   onOpenPlans: () => void;
 }) {
   const { t } = useI18n();
-  const { members, addMember, removeMember, me, room, isLiveMode } = useRoom();
+  const { members, addMember, removeMember, kickingMemberId, me, room, isLiveMode } = useRoom();
   const [notice, setNotice] = useState<{ text: string; paywall?: boolean; error?: boolean } | null>(null);
+  // 내보내기 진행 중인 멤버 id — 응답 전 중복 클릭을 막는다 (목록에서는 즉시 사라진다)
+  const [kickingId, setKickingId] = useState<string | null>(null);
   const isHost = Boolean(me.isOwner);
   const capacity = getDialogueAiCapacity(members, room.plan ?? 'free');
   const summary = getParticipantSummary(members, room.plan ?? 'free');
@@ -57,11 +59,17 @@ export function MembersModal({
   };
 
   const remove = async (member: Member) => {
-    const ok = await removeMember(member.id);
-    if (ok) {
-      setNotice({ text: t('removedMember', { name: member.name }) });
-    } else {
-      setNotice({ text: t('removeFailed'), error: true });
+    if (kickingId !== null) return; // 이미 다른/같은 멤버를 내보내는 중
+    setKickingId(member.id);
+    try {
+      const ok = await removeMember(member.id);
+      if (ok) {
+        setNotice({ text: t('removedMember', { name: member.name }) });
+      } else {
+        setNotice({ text: t('removeFailed'), error: true });
+      }
+    } finally {
+      setKickingId(null);
     }
   };
 
@@ -148,6 +156,7 @@ export function MembersModal({
                       tone="ghost"
                       label={t('remove')}
                       testID={`remove_member_${m.id}`}
+                      disabled={kickingId === m.id || kickingMemberId === m.id}
                       onPress={() => void remove(m)}
                     />
                   ) : null
@@ -157,6 +166,7 @@ export function MembersModal({
                     tone="ghost"
                     label={t('remove')}
                     testID={`remove_member_${m.id}`}
+                    disabled={kickingId === m.id || kickingMemberId === m.id}
                     onPress={() => void remove(m)}
                   />
                 ) : null}

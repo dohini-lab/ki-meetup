@@ -420,6 +420,27 @@ describe('DOM 통합 2-1 — 참여자 관리: 호스트가 다른 참여자를 
     expect(tid('remove_member_u_kiwi')).toBeNull();
   });
 
+  it('내보내기 클릭 즉시(모달을 닫거나 새로고침하지 않아도) 모달 목록과 홈 참여자 그리드에서 바로 사라진다', async () => {
+    mount(freshState());
+    await settle();
+    // 출발 전: 홈 참여자 그리드에 민지 카드가 있고, 모달에도 내보내기 버튼이 있다
+    expect(tid('participant_card_u_minji')).not.toBeNull();
+    clickTid('open_members');
+    await settle();
+    expect(tid('remove_member_u_minji')).not.toBeNull();
+
+    // 클릭 직후 settle 없이 바로 확인 — 비동기 응답을 기다리지 않고 즉시 사라져야 한다
+    clickTid('remove_member_u_minji');
+    expect(tid('remove_member_u_minji')).toBeNull();
+    expect(tid('participant_card_u_minji')).toBeNull();
+
+    await settle();
+    expect(bodyText()).toContain('민지 님을 내보냈어요');
+    expect(tid('participant_card_u_minji')).toBeNull();
+    // 방장 본인 등 다른 멤버는 그대로 남는다
+    expect(tid('participant_card_u_kiwi')).not.toBeNull();
+  });
+
   it('방장이 아닌 참여자에게는 다른 사람 내보내기 버튼이 보이지 않는다', async () => {
     const state = freshState();
     state.members = state.members.map((m) => (m.id === 'u_kiwi' ? { ...m, isOwner: false } : m));
