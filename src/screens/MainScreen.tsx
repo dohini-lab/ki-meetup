@@ -167,27 +167,98 @@ export async function refreshRoomLight(
 /** 좁은 폭(<380px)에서는 헤더 버튼을 컴팩트하게 줄여 브랜드·LIVE·↻ 버튼과 겹치지 않게 한다 */
 export const COMPACT_HEADER_BREAKPOINT = 380;
 
-/** 상단 헤더의 작은 ↻ 새로고침 버튼 (standalone PWA에는 브라우저 새로고침이 없어 추가) */
-function RefreshButton({ compact = false }: { compact?: boolean }) {
+/** 새로고침 완료 피드백(✓ 아이콘 + `새로고침 완료` 토스트)을 보여 주는 시간(ms) */
+export const REFRESH_DONE_FEEDBACK_MS = 1000;
+/** ↻ 새로고침 버튼의 최소 터치 영역(px) — iOS 웹앱에서는 hitSlop 이 무시되므로 버튼 자체를 이 크기 이상으로 둔다 */
+export const REFRESH_BUTTON_MIN_SIZE = 32;
+
+/**
+ * 상단 헤더의 ↻ 새로고침 버튼 (standalone PWA에는 브라우저 새로고침이 없어 추가)
+ *  - 최소 32×32px 터치 영역 + zIndex 로 다른 요소에 가리지 않게 한다.
+ *  - 누르는 동안 스피너(ActivityIndicator)로 바뀌고, 끝나면 1.5초간 ✓ 아이콘과 onDone 피드백을 보여 준다.
+ */
+export function RefreshButton({
+  compact = false,
+  onDone,
+  refresh,
+}: {
+  compact?: boolean;
+  /** 새로고침 완료 직후 호출 (상위 화면의 `새로고침 완료` 토스트용) */
+  onDone?: () => void;
+  /** 테스트·대체용 새로고침 함수 (없으면 refreshRoomLight 사용) */
+  refresh?: () => Promise<boolean>;
+}) {
   const { t } = useI18n();
   const { isLiveMode, refreshLive } = useRoom();
   const [refreshing, setRefreshing] = useState(false);
+  const [done, setDone] = useState(false);
+  const doneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (doneTimerRef.current) {
+        clearTimeout(doneTimerRef.current);
+        doneTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handlePress = useCallback(() => {
     if (refreshing) return;
     setRefreshing(true);
-    void refreshRoomLight(isLiveMode, refreshLive).finally(() => setRefreshing(false));
-  }, [isLiveMode, refreshLive, refreshing]);
+    setDone(false);
+    if (doneTimerRef.current) {
+      clearTimeout(doneTimerRef.current);
+      doneTimerRef.current = null;
+    }
+    const run = refresh ? refresh() : refreshRoomLight(isLiveMode, refreshLive);
+    void Promise.resolve(run)
+      .catch(() => false)
+      .finally(() => {
+        setRefreshing(false);
+        setDone(true);
+        onDone?.();
+        doneTimerRef.current = setTimeout(() => {
+          doneTimerRef.current = null;
+          setDone(false);
+        }, REFRESH_DONE_FEEDBACK_MS);
+      });
+  }, [isLiveMode, refreshLive, refreshing, onDone, refresh]);
+
   return (
     <Pressable
       testID="appbar_refresh"
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={t('refresh')}
+      accessibilityLabel={done ? t('refreshDone') : t('refresh')}
       accessibilityState={{ busy: refreshing }}
-      hitSlop={8}
-      style={[styles.refreshBtn, compact && styles.refreshBtnCompact]}
+      aria-busy={refreshing}
+      hitSlop={10}
+      style={[
+        styles.refreshBtn,
+        compact && styles.refreshBtnCompact,
+        refreshing && styles.refreshBtnBusy,
+        done && styles.refreshBtnDone,
+      ]}
     >
-      <Text style={[styles.refreshBtnText, compact && styles.refreshBtnTextCompact]}>↻</Text>
+      {refreshing ? (
+        <ActivityIndicator
+          size="small"
+          color={colors.teal}
+          style={styles.refreshSpinner}
+          testID="appbar_refresh_spinner"
+        />
+      ) : (
+        <Text
+          style={[
+            styles.refreshBtnText,
+            compact && styles.refreshBtnTextCompact,
+            done && styles.refreshBtnTextDone,
+          ]}
+        >
+          {done ? '✓' : '↻'}
+        </Text>
+      )}
     </Pressable>
   );
 }
@@ -260,6 +331,27 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 이미 배너·배지 처리한 수신 메시지 id (같은 메시지 중복 처리 방지) */
   const handledIncomingIdRef = useRef<string | null>(null);
+  /** ↻ 새로고침 완료 뒤 1.5초간 보여 줄 작은 피드백 토스트 */
+  const [refreshToast, setRefreshToast] = useState(false);
+  const refreshToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleRefreshDone = useCallback(() => {
+    if (refreshToastTimerRef.current) clearTimeout(refreshToastTimerRef.current);
+    setRefreshToast(true);
+    refreshToastTimerRef.current = setTimeout(() => {
+      refreshToastTimerRef.current = null;
+      setRefreshToast(false);
+    }, REFRESH_DONE_FEEDBACK_MS);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (refreshToastTimerRef.current) {
+        clearTimeout(refreshToastTimerRef.current);
+        refreshToastTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const clearBannerTimer = useCallback(() => {
     if (bannerTimerRef.current) {
@@ -285,7 +377,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   );
 
   /**
-   * 홈 맨 위에서 아래로 당기면 `↻ 새로고침…` 인디케이터를 띄우고 새로고침한다.
+   * 홈 맨 위에서 아래로 당기면 스피너가 도는 `새로고침…` 인디케이터를 띄우고 새로고침한다.
    * 라이브 모드에서는 페이지 전체 reload 대신 방 스냅샷만 즉시 다시 읽고(refreshLive, 0.2초 내외),
    * 비라이브 모드이거나 재조회가 실패했을 때만 PULL_REFRESH_DELAY_MS 뒤 페이지를 새로고침한다.
    */
@@ -305,7 +397,13 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     void refreshLive()
       .then((ok) => {
         if (ok) {
-          pullTimersRef.current = [setTimeout(() => setPullRefreshing(false), PULL_REFRESH_DELAY_MS)];
+          // 완료: 인디케이터를 닫고 `✓ 새로고침 완료` 피드백을 1초간 보여 준다
+          pullTimersRef.current = [
+            setTimeout(() => {
+              setPullRefreshing(false);
+              handleRefreshDone();
+            }, PULL_REFRESH_DELAY_MS),
+          ];
         } else {
           fallbackReload();
         }
@@ -314,7 +412,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
         reloadPage();
         setPullRefreshing(false);
       });
-  }, [isLiveMode, refreshLive]);
+  }, [isLiveMode, refreshLive, handleRefreshDone]);
 
   useEffect(() => {
     return () => {
@@ -597,7 +695,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
               <View style={[styles.liveDot, !isLiveMode && styles.demoDot]} />
               <Text style={[styles.liveText, !isLiveMode && styles.demoText]}>{isLiveMode ? t('live') : t('demo')}</Text>
             </View>
-            <RefreshButton compact={compactHeader} />
+            <RefreshButton compact={compactHeader} onDone={handleRefreshDone} />
           </View>
           <View style={[styles.appBarActions, compactHeader && styles.appBarActionsCompact]}>
             <Pressable
@@ -715,9 +813,19 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
           </Pressable>
         </View>
       ) : null}
+      {refreshToast ? (
+        <View style={styles.refreshToastLayer} pointerEvents="none" testID="refresh_done_toast">
+          <Text style={styles.refreshToastText} accessibilityLiveRegion="polite">
+            ✓ {t('refreshDone')}
+          </Text>
+        </View>
+      ) : null}
       {pullRefreshing ? (
         <View style={styles.pullRefreshOverlay} pointerEvents="none" testID="pull_refresh_indicator">
-          <Text style={styles.pullRefreshText}>{t('pullToRefresh')}</Text>
+          <View style={styles.pullRefreshPill}>
+            <ActivityIndicator size="small" color={colors.white} testID="pull_refresh_spinner" />
+            <Text style={styles.pullRefreshText}>{t('pullToRefresh')}</Text>
+          </View>
         </View>
       ) : null}
       {tab === 'home' ? (
@@ -1178,29 +1286,45 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   refreshBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     borderWidth: 1,
     borderColor: colors.borderStrong,
     backgroundColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+    position: 'relative',
+    zIndex: 20,
   },
   refreshBtnCompact: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: REFRESH_BUTTON_MIN_SIZE,
+    height: REFRESH_BUTTON_MIN_SIZE,
+    borderRadius: REFRESH_BUTTON_MIN_SIZE / 2,
+  },
+  refreshBtnBusy: {
+    backgroundColor: colors.mintSoft,
+  },
+  refreshBtnDone: {
+    backgroundColor: colors.teal,
+    borderColor: colors.teal,
+  },
+  refreshSpinner: {
+    transform: [{ scale: 0.75 }],
   },
   refreshBtnText: {
-    fontSize: 15,
-    lineHeight: 17,
+    fontSize: 18,
+    lineHeight: 21,
     fontWeight: '900',
     color: colors.teal,
   },
   refreshBtnTextCompact: {
-    fontSize: 14,
-    lineHeight: 15,
+    fontSize: 16,
+    lineHeight: 19,
+  },
+  refreshBtnTextDone: {
+    color: colors.white,
   },
   tabBar: {
     backgroundColor: colors.card,
@@ -1466,6 +1590,26 @@ const styles = StyleSheet.create({
     minWidth: 0,
     overflow: 'hidden',
   },
+  /** 새로고침 완료 피드백 토스트 — 탭 콘텐츠 맨 위 중앙에 잠깐 뜨는 알약 */
+  refreshToastLayer: {
+    position: 'absolute',
+    top: 8,
+    left: 0,
+    right: 0,
+    zIndex: 35,
+    alignItems: 'center',
+    pointerEvents: 'none',
+  },
+  refreshToastText: {
+    backgroundColor: colors.deepTeal,
+    color: colors.white,
+    fontSize: 12,
+    fontWeight: '800',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radii.pill,
+    overflow: 'hidden',
+  },
   /** 당겨서 새로고침 인디케이터 — 탭 콘텐츠 맨 위 중앙에 잠깐 뜨는 알약 */
   pullRefreshOverlay: {
     position: 'absolute',
@@ -1476,15 +1620,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     pointerEvents: 'none',
   },
-  pullRefreshText: {
+  pullRefreshPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: colors.deepTeal,
-    color: colors.white,
-    fontSize: 12,
-    fontWeight: '800',
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: radii.pill,
     overflow: 'hidden',
+  },
+  pullRefreshText: {
+    color: colors.white,
+    fontSize: 12,
+    fontWeight: '800',
   },
   chatTab: {
     flex: 1,

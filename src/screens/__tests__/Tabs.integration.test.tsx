@@ -568,6 +568,8 @@ describe('당겨서 새로고침 (Pull-to-Refresh, 홈 맨 위에서 아래로 �
     expect(selectedTab()).toBe('tab_home');
     expect(tid('pull_refresh_indicator')).not.toBeNull();
     expect(mustTid('pull_refresh_indicator').textContent).toBe(DICTIONARIES.ko.pullToRefresh);
+    // 정적 ↻ 문자만이 아니라 실제로 도는 ActivityIndicator 스피너가 함께 표시된다
+    expect(tid('pull_refresh_spinner')).not.toBeNull();
     expect(bodyText()).toContain('↻ 새로고침…');
     // 타이머(450ms)가 새로고침을 실행하기 전에 언마운트해 정리한다
     act(() => root!.unmount());

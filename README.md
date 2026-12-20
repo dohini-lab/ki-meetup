@@ -12,7 +12,7 @@
 - 앱은 켜지면 익명 로그인(`signInAnonymously`)으로 JWT 세션을 만들고, `?room=<code>`(기본 `kiwi-live`) 코드로 `join_shared_room` RPC에 들어간다. 방이 없으면 첫 입장자가 방을 만들고(기본 역할·닉네임 **호스트/`Host`**), 이후 입장자는 human 게스트(**참여자/`Guest`**)로 합류한다. 초대된 대화 AI는 **AI 게스트/`AI Guest`**로 표기한다.
 - 메시지는 `messages` 테이블에 INSERT되고, `postgres_changes`(messages · room_members · rooms) 구독으로 다른 기기·브라우저에 실시간 반영된다. 새로고침해도 DB에서 다시 읽어 대화가 유지된다.
 - 방장(호스트)은 **참여자 관리** 모달에서 자기 자신을 제외한 참여자(사람·AI 게스트·도구 AI) 옆의 **내보내기** 버튼(`ko 내보내기 · en Remove · ja 削除 · es Quitar`)으로 유령/중복 참여자를 내보낼 수 있다. `kick_room_member(p_room_id, p_member_id)` RPC가 방장만 실행하도록 검증한 뒤 `room_members`에서 삭제하고, `room_members` Realtime DELETE(`REPLICA IDENTITY FULL`)로 다른 탭·기기의 참여자 목록에서도 즉시 사라진다.
-- 상단 헤더에는 standalone PWA(홈 화면 추가)에서도 쓸 수 있는 작은 **`↻` 새로고침 버튼**이 있다(`window.location.reload()`로 라이브 방 재조회, 4개 언어 라벨). 좁은 폭(<380px)에서는 헤더 버튼을 컴팩트하게 줄여 브랜드·LIVE·↻ 버튼이 겹치지 않는다.
+- 상단 헤더에는 standalone PWA(홈 화면 추가)에서도 쓸 수 있는 **`↻` 새로고침 버튼**(34×34px, 좁은 폭 32×32px · 최소 32px 터치 영역)이 있다. 누르면 스피너(`ActivityIndicator`)가 돌고 완료되면 1초간 `✓ 새로고침 완료` 토스트가 뜨며, 홈 당겨서 새로고침 인디케이터에도 같은 스피너가 돈다. 라이브 모드에서는 `refreshLive()`로 스냅샷만 다시 읽고, 비라이브/실패 시에만 `window.location.reload()`로 fallback 한다.
 - `Home` 탭에 있는 동안 다른 사람·AI가 새 메시지를 보내면 카톡처럼 화면 상단에 **`💬 {보낸사람}: {미리보기}` 배너**가 약 3.5초간 뜨고, `Meetup` 탭 버튼에는 읽지 않은 메시지 숫자 배지가 붙는다. 배너를 탭하면 즉시 `Meetup` 탭으로 이동하며 배너·배지가 읽음 처리된다(`HYDRATE_LIVE` 초기 로딩·새로고침 스냅샷과 내가 보낸 메시지는 제외).
 - `Meetup` 입력창 툴바는 5개 버튼(답변 길이 `일반/절약` · 감정 · `@멘션` · 사진 · 파일)만 둔다. (iOS 웹앱에서 결과가 비어 끝나는 문제가 있어 🎤 마이크 버튼은 제거함 · 자판 아래 🎤 받아쓰기 사용)
 - 클라이언트에는 공개 URL과 공개 **anon(publishable) 키**만 있다 (`src/lib/supabaseConfig.ts`의 공개 기본값, 필요 시 `EXPO_PUBLIC_*` 빌드 env로 덮어쓰기). 서버 전용 키는 Edge Function에만 있다.

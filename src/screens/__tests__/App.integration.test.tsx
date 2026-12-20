@@ -37,7 +37,12 @@ import { DIALOGUE_AI_PRESETS } from '../../domain/mockData';
 import { generateDemoReply } from '../../domain/replyLength';
 import type { Locale } from '../../domain/types';
 import { initRoomState, roomReducer, RoomProvider, type RoomState } from '../../state/RoomContext';
-import { MainScreen } from '../MainScreen';
+import {
+  MainScreen,
+  REFRESH_BUTTON_MIN_SIZE,
+  REFRESH_DONE_FEEDBACK_MS,
+  RefreshButton,
+} from '../MainScreen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -89,6 +94,7 @@ afterEach(() => {
   container?.remove();
   container = null;
   document.body.innerHTML = '';
+  vi.useRealTimers();
   imagePickerMock.mockReset();
   imagePickerMock.mockImplementation(async () => ({ canceled: true }));
   pickFileMock.mockReset();
@@ -418,6 +424,100 @@ describe('DOM 통합 2-2 — 상단 헤더 새로고침 버튼', () => {
     mount(freshState(), 'en');
     await settle();
     expect(mustTid('appbar_refresh').getAttribute('aria-label')).toBe('Refresh');
+  });
+
+  it('↻ 버튼은 최소 32×32px 터치 영역을 갖는다 (iOS 웹앱에서 hitSlop 무시돼도 누를 수 있게)', async () => {
+    expect(REFRESH_BUTTON_MIN_SIZE).toBeGreaterThanOrEqual(32);
+    mount(freshState(), 'ko');
+    await settle();
+    const btn = mustTid('appbar_refresh');
+    const style = window.getComputedStyle(btn);
+    const width = parseFloat(style.width);
+    const height = parseFloat(style.height);
+    if (!Number.isNaN(width)) expect(width).toBeGreaterThanOrEqual(REFRESH_BUTTON_MIN_SIZE);
+    if (!Number.isNaN(height)) expect(height).toBeGreaterThanOrEqual(REFRESH_BUTTON_MIN_SIZE);
+  });
+
+  it('누르는 동안 스피너로 바뀌고, 끝나면 1초간 ✓ 아이콘·`새로고침 완료` 토스트가 보인다', async () => {
+    vi.useFakeTimers();
+    const onDone = vi.fn();
+    let resolveRefresh: ((ok: boolean) => void) | null = null;
+    const refresh = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(
+        <I18nProvider initialLocale="ko">
+          <RoomProvider initialState={freshState()}>
+            <RefreshButton refresh={refresh} onDone={onDone} />
+          </RoomProvider>
+        </I18nProvider>,
+      );
+    });
+    expect(mustTid('appbar_refresh').textContent).toContain('↻');
+    expect(REFRESH_DONE_FEEDBACK_MS).toBe(1000);
+
+    clickTid('appbar_refresh');
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(mustTid('appbar_refresh_spinner')).not.toBeNull();
+    expect(mustTid('appbar_refresh').getAttribute('aria-busy')).toBe('true');
+    expect(mustTid('appbar_refresh').textContent).not.toContain('↻');
+
+    // 완료 → 스피너가 ✓ 로 바뀌고 onDone(토스트) 호출
+    await act(async () => {
+      resolveRefresh?.(true);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(tid('appbar_refresh_spinner')).toBeNull();
+    expect(mustTid('appbar_refresh').textContent).toContain('✓');
+    expect(mustTid('appbar_refresh').getAttribute('aria-label')).toBe(DICTIONARIES.ko.refreshDone);
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    // 1초가 지나면 ↻ 아이콘으로 돌아온다
+    act(() => {
+      vi.advanceTimersByTime(REFRESH_DONE_FEEDBACK_MS);
+    });
+    expect(mustTid('appbar_refresh').textContent).toContain('↻');
+    expect(mustTid('appbar_refresh').getAttribute('aria-label')).toBe(DICTIONARIES.ko.refresh);
+  });
+
+  it('메인 화면 헤더 ↻ 버튼을 누르면 완료 뒤 `✓ 새로고침 완료` 토스트가 1초간 뜨고 사라진다', async () => {
+    vi.useFakeTimers();
+    mount(freshState(), 'ko');
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+    expect(tid('refresh_done_toast')).toBeNull();
+
+    clickTid('appbar_refresh');
+    // 데모(비라이브) 모드에서는 refreshLive 가 즉시 false → reloadPage fallback 후 피드백
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      vi.advanceTimersByTime(0);
+    });
+    expect(tid('refresh_done_toast')).not.toBeNull();
+    expect(mustTid('refresh_done_toast').textContent).toContain(DICTIONARIES.ko.refreshDone);
+    expect(mustTid('refresh_done_toast').textContent).toContain('✓');
+    expect(mustTid('appbar_refresh').textContent).toContain('✓');
+
+    act(() => {
+      vi.advanceTimersByTime(REFRESH_DONE_FEEDBACK_MS - 100);
+    });
+    expect(tid('refresh_done_toast')).not.toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(tid('refresh_done_toast')).toBeNull();
+    expect(mustTid('appbar_refresh').textContent).toContain('↻');
   });
 });
 
