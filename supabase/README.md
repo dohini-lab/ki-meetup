@@ -1,12 +1,23 @@
 # Ki-Meetup Supabase 설계 · 보안 메모 (1차 MVP)
 
-> 상태: **설계/스키마 반영 단계**. 앱은 지금 로컬 데모 상태(`src/domain/mockData.ts`)로 모든 화면이 동작하며,
-> Supabase 프로젝트 생성·유료 과금 연동은 하지 않았다. (초기비용 0원 · 확인된 실현 수익 0원)
+> 상태: **원격 프로젝트 `gjpkdhskhryvtmkncchc` 적용·배포 완료** (2026-12-20).
+>  · `schema.sql` 적용: 테이블 6종 · RLS 정책 · 트리거 · RPC · Realtime publication(`messages`·`room_members`·`rooms`) · Storage 비공개 버킷 3종
+>  · Auth: 익명 로그인(`external_anonymous_users_enabled`) 활성화 — 회원가입 벽 없이 JWT 세션으로 참여
+>  · Edge Function 배포: `redeem-invite`(v3, ACTIVE) · `ai-proxy`(v2, ACTIVE), `verify_jwt=false`(함수 내부에서 자체 검증), Deno `npm:@supabase/supabase-js@2` import 사용
+>  · 앱은 `?room=<share_code>`(기본 `kiwi-live`)로 공유 라이브 방에 실시간 연결되며, 오프라인·미설정 시 로컬 데모로 fallback한다.
+>  · 유료 과금 연동은 하지 않았다. (초기비용 0원 · 확인된 실현 수익 0원)
 
 ## 파일
-- `schema.sql` — 테이블(`profiles`, `rooms`, `room_members`, `messages`, `artifacts`, `invites`), 트리거, RPC, RLS 정책, Storage 버킷 정책
-- `functions/ai-proxy/index.ts` — AI 호출 전용 Edge Function (service_role · AI 제공자 키는 여기서만 사용)
+- `schema.sql` — 테이블(`profiles`, `rooms`, `room_members`, `messages`, `artifacts`, `invites`), 트리거, RPC(`join_shared_room`·`room_pricing_status`·...), RLS 정책, Realtime publication, Storage 버킷 정책
+- `functions/ai-proxy/index.ts` — AI 호출 전용 Edge Function (서버 전용 키 · AI 제공자 키는 여기서만 사용)
 - `functions/redeem-invite/index.ts` — 초대 URL 수락 Edge Function (사람 입장 / 외부 AI 일회성 토큰 검증)
+
+## 공유 라이브 방 (`join_shared_room`)
+- `rooms.share_code`(unique, `^[a-z0-9-]{2,40}$`)로 방을 구분한다. URL은 `/?room=<code>`, 파라미터가 없으면 기본 `kiwi-live`.
+- `join_shared_room(p_code text, p_nickname text)` (SECURITY DEFINER, authenticated만 실행):
+  1) 프로필(닉네임) upsert 2) 방이 없으면 생성(방장 = 호출자, 트리거가 방장 멤버 자동 등록) 3) 호출자를 human 멤버로 합류(같은 표시 이름이 있으면 `이름 2`처럼 번호를 붙임) 4) `room_id` 반환
+- 클라이언트는 입장 후 `messages`·`room_members`·`rooms`를 `postgres_changes`로 구독한다. Realtime RLS를 위해 구독 전에 `realtime.setAuth(access_token)`를 호출한다.
+- 실시간 동기화로 추가된 컬럼: `rooms.share_code`, `messages.attachments`(jsonb, 기본 `[]`)
 
 ## 핵심 규칙 (앱 `src/domain/pricing.ts`와 동일)
 | 항목 | 규칙 |
@@ -36,17 +47,14 @@
    - 네이티브: `react-native-webview` `originWhitelist=['about:blank','data:text/html']`, `allowFileAccess={false}`, `domStorageEnabled={false}`
    - 결과물 → 앱 브릿지는 `ready` · `resize` · `saveResult` 3개만 수용한다.
 
-## 적용 순서 (Supabase 프로젝트를 만들 때)
+## 적용 완료 기록 (원격 프로젝트)
 ```bash
-# 1) 스키마 적용 (Supabase CLI)
-supabase db push            # 또는 psql -f supabase/schema.sql
-
-# 2) Edge Function 시크릿 (서버 전용 · 절대 앱에 넣지 않음)
-supabase secrets set AI_PROVIDER_API_KEY=... AI_PROVIDER_URL=... AI_MODEL=...
-
-# 3) 함수 배포
-supabase functions deploy ai-proxy
-supabase functions deploy redeem-invite
+# 1) 스키마 적용 (Management API database/query 로 schema.sql 실행)
+# 2) Auth 설정: external_anonymous_users_enabled = true, site_url = https://dohini-lab.github.io/ki-meetup/
+# 3) 함수 배포 (Management API functions, verify_jwt=false)
+#    · redeem-invite → ACTIVE / v3
+#    · ai-proxy     → ACTIVE / v2
 ```
-> `ai-proxy`는 `credit_wallets` 테이블과 `spend_credits(p_user_id, p_credits)` RPC를 참조한다.
-> 크레딧 기능은 아직 결제 연동 전이므로 해당 테이블/RPC는 유료 단계에서 추가한다.
+- Edge Function 스모크 테스트: `redeem-invite`(없는 코드) → `404 INVITE_NOT_FOUND`, `ai-proxy`(인증 없음) → `401 AUTH_REQUIRED`, `ai-proxy`(로그인했지만 대상이 human 멤버) → `404 AI_MEMBER_NOT_FOUND`.
+- `ai-proxy`는 `credit_wallets` 테이블과 `spend_credits(p_user_id, p_credits)` RPC를 참조한다.
+> 크레딧 기능은 아직 결제 연동 전이므로 해당 테이블/RPC는 유료 단계에서 추가한다. (AI 제공자 키 미설정 시 `503 AI_NOT_CONFIGURED` 반환)

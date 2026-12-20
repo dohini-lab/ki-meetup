@@ -1,0 +1,219 @@
+import { describe, expect, it } from 'vitest';
+
+import { initRoomState, roomReducer } from '../../state/RoomContext';
+import {
+  mapLiveMember,
+  mapLiveMessage,
+  mapLiveRoom,
+  sortMessages,
+  type LiveMemberRow,
+  type LiveMessageRow,
+  type LiveRoomRow,
+} from '../liveRoom';
+import {
+  DEFAULT_LIVE_ROOM_CODE,
+  DEFAULT_SUPABASE_ANON_KEY,
+  DEFAULT_SUPABASE_URL,
+  getSupabasePublicConfig,
+  isDemoModeRequested,
+  resolveLiveRoomCode,
+} from '../supabaseConfig';
+
+describe('Supabase 공개 기본값과 라이브 방 코드', () => {
+  it('환경변수가 없으면 공개 기본값(URL·anon 키)으로 연결 설정이 구성된다', () => {
+    const config = getSupabasePublicConfig();
+    expect(config.configured).toBe(true);
+    expect(config.url).toBe(DEFAULT_SUPABASE_URL);
+    expect(config.url).toBe('https://gjpkdhskhryvtmkncchc.supabase.co');
+    expect(config.anonKey).toBe(DEFAULT_SUPABASE_ANON_KEY);
+    expect(config.anonKey.length).toBeGreaterThan(100);
+    // anon 키는 JWT 형식(공개 키)이며 관리 토큰이 아니다
+    expect(config.anonKey.startsWith('eyJ')).toBe(true);
+    expect(config.anonKey).not.toContain('sbp_');
+  });
+
+  it('?room= 코드를 정리하고, 없거나 잘못되면 공유 기본 라이브 방 코드로 들어간다', () => {
+    expect(resolveLiveRoomCode('?room=My-Room!!')).toBe('my-room');
+    expect(resolveLiveRoomCode('room=kiwi-live')).toBe('kiwi-live');
+    expect(resolveLiveRoomCode('?room=abc/../x')).toBe('abcx');
+    expect(resolveLiveRoomCode('')).toBe(DEFAULT_LIVE_ROOM_CODE);
+    expect(resolveLiveRoomCode('?room=a')).toBe(DEFAULT_LIVE_ROOM_CODE);
+    expect(resolveLiveRoomCode(undefined)).toBe('kiwi-live');
+  });
+
+  it('?demo=1 이면 로컬 데모 모드로 동작한다', () => {
+    expect(isDemoModeRequested('?demo=1')).toBe(true);
+    expect(isDemoModeRequested('?room=kiwi-live&demo=1')).toBe(true);
+    expect(isDemoModeRequested('')).toBe(false);
+    expect(isDemoModeRequested('?room=kiwi-live')).toBe(false);
+  });
+});
+
+describe('Supabase row → 앱 도메인 변환', () => {
+  const memberRow: LiveMemberRow = {
+    id: '11111111-1111-4111-8111-111111111111',
+    room_id: '22222222-2222-4222-8222-222222222222',
+    user_id: '33333333-3333-4333-8333-333333333333',
+    role: 'human',
+    display_name: '김키위',
+    is_owner: true,
+    external: false,
+    joined_at: '2026-12-20T07:00:00.000Z',
+  };
+
+  const messageRow: LiveMessageRow = {
+    id: '44444444-4444-4444-8444-444444444444',
+    room_id: memberRow.room_id,
+    member_id: memberRow.id,
+    sender_kind: 'human',
+    body: '안녕하세요 라이브 방!',
+    original_lang: 'ko',
+    translations: { en: 'Hello live room!' },
+    emotion: 'happy',
+    mentioned_member_ids: [memberRow.id],
+    attachments: [
+      { id: 'att1', kind: 'file', name: '메모.txt', mimeType: 'text/plain', sizeBytes: 12 },
+    ],
+    created_at: '2026-12-20T07:01:00.000Z',
+  };
+
+  it('멤버 행을 앱 Member로 바꾼다', () => {
+    const member = mapLiveMember(memberRow);
+    expect(member.id).toBe(memberRow.id);
+    expect(member.kind).toBe('human');
+    expect(member.name).toBe('김키위');
+    expect(member.isOwner).toBe(true);
+    expect(member.color).toMatch(/^#/);
+  });
+
+  it('메시지 행을 앱 Message로 바꾼다 (원문·번역·감정·첨부 보존)', () => {
+    const message = mapLiveMessage(messageRow);
+    expect(message.id).toBe(messageRow.id);
+    expect(message.memberId).toBe(memberRow.id);
+    expect(message.body).toBe('안녕하세요 라이브 방!');
+    expect(message.originalLang).toBe('ko');
+    expect(message.translations).toEqual({ en: 'Hello live room!' });
+    expect(message.emotion).toBe('happy');
+    expect(message.mentionedIds).toEqual([memberRow.id]);
+    expect(message.attachments?.[0]?.name).toBe('메모.txt');
+    expect(message.createdAt).toBe(messageRow.created_at);
+  });
+
+  it('방 행을 앱 Room으로 바꾸고 배경 설정 JSON을 해석한다', () => {
+    const base = initRoomState(Date.parse('2026-12-20T07:00:00.000Z')).room;
+    const row: LiveRoomRow = {
+      id: memberRow.room_id,
+      owner_id: '33333333-3333-4333-8333-333333333333',
+      title: '주말 키위 합방',
+      room_created_at: '2026-12-20T06:00:00.000Z',
+      room_language: 'ko',
+      translate_enabled: true,
+      background: { source: 'default', fontId: 'jua', brightness: 1, overlay: 0 },
+    };
+    const room = mapLiveRoom(row, base, 'kiwi-live', 'concise');
+    expect(room.id).toBe(row.id);
+    expect(room.title).toBe('주말 키위 합방');
+    expect(room.ownerId).toBe(row.owner_id);
+    expect(room.room_created_at).toBe(row.room_created_at);
+    expect(room.inviteCode).toBe('KIWI-LIVE');
+    expect(room.language).toBe('ko');
+    expect(room.translateEnabled).toBe(true);
+    expect(room.replyLength).toBe('concise');
+    expect(room.background.fontId).toBe('jua');
+  });
+
+  it('메시지를 생성 시각 오름차순으로 정렬한다', () => {
+    const a = mapLiveMessage({ ...messageRow, id: 'b', created_at: '2026-12-20T07:02:00.000Z' });
+    const b = mapLiveMessage({ ...messageRow, id: 'a', created_at: '2026-12-20T07:01:00.000Z' });
+    expect(sortMessages([a, b]).map((m) => m.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('RoomContext 라이브 리듀서', () => {
+  it('HYDRATE_LIVE 후 SEND_MESSAGE는 내 room_members.id(meId)로 메시지를 만든다', () => {
+    const base = initRoomState(Date.parse('2026-12-20T07:00:00.000Z'));
+    const meId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    let state = roomReducer(base, {
+      type: 'HYDRATE_LIVE',
+      room: { ...base.room, id: 'room-live-1', title: 'Ki-Meetup' },
+      members: [
+        { id: meId, kind: 'human', name: '김키위', color: '#2F8F83', isOwner: true },
+      ],
+      messages: [
+        {
+          id: 'm1',
+          roomId: 'room-live-1',
+          memberId: meId,
+          body: '이전 메시지',
+          originalLang: 'ko',
+          createdAt: '2026-12-20T06:59:00.000Z',
+        },
+      ],
+      meId,
+    });
+    expect(state.meId).toBe(meId);
+    expect(state.members).toHaveLength(1);
+    expect(state.artifacts).toEqual({});
+
+    state = roomReducer(state, {
+      type: 'SEND_MESSAGE',
+      text: '라이브 메시지',
+      locale: 'ko',
+      now: Date.parse('2026-12-20T07:00:30.000Z'),
+      withDemoReplies: false,
+    });
+    expect(state.messages).toHaveLength(2);
+    expect(state.messages[1]?.memberId).toBe(meId);
+    expect(state.messages[1]?.body).toBe('라이브 메시지');
+  });
+
+  it('UPSERT_MESSAGE는 같은 id를 중복 추가하지 않고 최신 내용으로 바꾼다 (Realtime+insert 응답 중복 방지)', () => {
+    const base = initRoomState(Date.parse('2026-12-20T07:00:00.000Z'));
+    const msg = {
+      id: 'db-1',
+      roomId: 'room-live-1',
+      memberId: 'member-1',
+      body: '첫 메시지',
+      originalLang: 'ko' as const,
+      createdAt: '2026-12-20T07:05:00.000Z',
+    };
+    let state = roomReducer(base, {
+      type: 'HYDRATE_LIVE',
+      room: { ...base.room, id: 'room-live-1' },
+      members: [{ id: 'member-1', kind: 'human', name: '김키위', color: '#2F8F83' }],
+      messages: [],
+      meId: 'member-1',
+    });
+    state = roomReducer(state, { type: 'UPSERT_MESSAGE', message: msg });
+    state = roomReducer(state, { type: 'UPSERT_MESSAGE', message: msg });
+    expect(state.messages).toHaveLength(1);
+    state = roomReducer(state, {
+      type: 'UPSERT_MESSAGE',
+      message: { ...msg, body: '첫 메시지 (수정)' },
+    });
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0]?.body).toBe('첫 메시지 (수정)');
+  });
+
+  it('SYNC_MEMBERS는 DB의 새 참여자를 반영하고 내 아바타 꾸미기는 유지한다', () => {
+    const base = initRoomState(Date.parse('2026-12-20T07:00:00.000Z'));
+    let state = roomReducer(base, {
+      type: 'HYDRATE_LIVE',
+      room: { ...base.room, id: 'room-live-1' },
+      members: [
+        { id: 'member-1', kind: 'human', name: '김키위', color: '#2F8F83', avatarRing: 'gold' },
+      ],
+      messages: [],
+      meId: 'member-1',
+    });
+    state = roomReducer(state, {
+      type: 'SYNC_MEMBERS',
+      members: [
+        { id: 'member-1', kind: 'human', name: '김키위', color: '#3F7FBF' },
+        { id: 'member-2', kind: 'human', name: '김키위 2', color: '#5D9C6B' },
+      ],
+    });
+    expect(state.members.map((m) => m.name)).toEqual(['김키위', '김키위 2']);
+    expect(state.members[0]?.avatarRing).toBe('gold');
+  });
+});

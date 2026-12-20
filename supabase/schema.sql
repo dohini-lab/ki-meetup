@@ -32,6 +32,8 @@ create table if not exists public.rooms (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users (id) on delete cascade,
   title text not null check (char_length(title) between 1 and 80),
+  -- 공유 라이브 방 코드 (URL ?room=<code>). null이면 초대 링크(invites)로만 입장.
+  share_code text unique check (share_code is null or share_code ~ '^[a-z0-9-]{2,40}$'),
   room_created_at timestamptz not null default now(),
   free_trial_hours int not null default 72 check (free_trial_hours = 72),
   plan text not null default 'free' check (plan in ('free', 'pro')),
@@ -148,6 +150,7 @@ create table if not exists public.messages (
   emotion text check (emotion is null or emotion in
     ('happy', 'thinking', 'fire', 'laugh', 'touched', 'sleepy')),
   mentioned_member_ids uuid[] not null default '{}',
+  attachments jsonb not null default '[]'::jsonb,
   artifact_id uuid,
   created_at timestamptz not null default now(),
   constraint messages_member_room_fk
@@ -290,6 +293,66 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------
+-- 7-1. 공유 라이브 방 참여 RPC (URL ?room=<code>)
+--      · 로그인(익명 로그인 포함)한 사용자가 share_code로 방에 입장한다.
+--      · 방이 없으면 만든다(방장 = 호출자). 이미 있으면 human 멤버로 합류만 한다.
+--      · 프로필(닉네임)도 함께 upsert 한다.
+-- ---------------------------------------------------------------------------
+create or replace function public.join_shared_room(p_code text, p_nickname text default null)
+returns uuid
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_room_id uuid;
+  v_name text;
+  v_base text;
+  v_try int := 1;
+begin
+  if v_uid is null then
+    raise exception 'AUTH_REQUIRED' using errcode = 'P0001';
+  end if;
+  if p_code is null or p_code !~ '^[a-z0-9-]{2,40}$' then
+    raise exception 'INVALID_ROOM_CODE' using errcode = 'P0001';
+  end if;
+  v_name := left(coalesce(nullif(btrim(coalesce(p_nickname, '')), ''), 'guest'), 30);
+
+  insert into public.profiles (id, nickname) values (v_uid, v_name)
+  on conflict (id) do update set nickname = excluded.nickname, updated_at = now();
+
+  select r.id into v_room_id from public.rooms r where r.share_code = p_code;
+  if v_room_id is null then
+    insert into public.rooms (owner_id, title, share_code)
+    values (v_uid, 'Ki-Meetup', p_code)
+    returning id into v_room_id;
+  end if;
+
+  if not exists (
+    select 1 from public.room_members m
+    where m.room_id = v_room_id and m.user_id = v_uid and m.role = 'human'
+  ) then
+    -- 같은 표시 이름이 이미 있으면 '이름 2', '이름 3' 처럼 번호를 붙여 구분한다
+    v_base := v_name;
+    while exists (
+      select 1 from public.room_members m
+      where m.room_id = v_room_id and m.role = 'human' and m.display_name = v_name
+    ) loop
+      v_try := v_try + 1;
+      v_name := left(v_base, 26) || ' ' || v_try::text;
+    end loop;
+    insert into public.room_members (room_id, user_id, role, display_name)
+    values (v_room_id, v_uid, 'human', v_name)
+    on conflict (room_id, user_id) where role = 'human' do nothing;
+  end if;
+
+  return v_room_id;
+end;
+$$;
+
+revoke all on function public.join_shared_room(text, text) from public;
+grant execute on function public.join_shared_room(text, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- 8. Row Level Security
 -- ---------------------------------------------------------------------------
 alter table public.profiles enable row level security;
@@ -306,6 +369,7 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant execute on function public.is_room_member(uuid) to authenticated;
 grant execute on function public.is_room_owner(uuid) to authenticated;
 grant execute on function public.room_pricing_status(uuid) to authenticated;
+grant execute on function public.join_shared_room(text, text) to authenticated;
 
 -- profiles: 본인만 읽기/쓰기
 drop policy if exists profiles_select_own on public.profiles;
@@ -476,3 +540,22 @@ create policy artifacts_member on storage.objects
     bucket_id = 'artifacts'
     and public.is_room_member(((storage.foldername(name))[1])::uuid)
   );
+
+-- ---------------------------------------------------------------------------
+-- 10. Realtime (postgres_changes) — 같은 방 메시지·멤버·방 설정 실시간 동기화
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables
+                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'messages') then
+    alter publication supabase_realtime add table public.messages;
+  end if;
+  if not exists (select 1 from pg_publication_tables
+                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'room_members') then
+    alter publication supabase_realtime add table public.room_members;
+  end if;
+  if not exists (select 1 from pg_publication_tables
+                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'rooms') then
+    alter publication supabase_realtime add table public.rooms;
+  end if;
+end $$;

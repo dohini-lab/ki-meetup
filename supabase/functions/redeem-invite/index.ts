@@ -9,7 +9,7 @@
 // 대화 AI 3명 한도(무료 방)는 DB 트리거(enforce_dialogue_ai_limit)가 최종 방어한다.
 // ============================================================================
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',

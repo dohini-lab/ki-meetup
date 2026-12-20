@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useReducer } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { getTrialStatus, canAddDialogueAI, type TrialStatus } from '../domain/pricing';
 import { MAX_AI_AUTO_TURNS, parseMentions, resolveResponders } from '../domain/mentions';
@@ -12,6 +12,18 @@ import {
   ME_ID,
   type DemoState,
 } from '../domain/mockData';
+import {
+  connectLiveRoom,
+  mapLiveMember,
+  mapLiveMessage,
+  mapLiveRoom,
+  sortMessages,
+  type LiveMemberRow,
+  type LiveMessageRow,
+  type LiveRoomConnection,
+  type LiveRoomRow,
+} from '../lib/liveRoom';
+import { getSupabasePublicConfig, isDemoModeRequested, resolveLiveRoomCode } from '../lib/supabaseConfig';
 import type {
   Artifact,
   BackgroundSettings,
@@ -27,6 +39,12 @@ import type {
 export interface RoomState extends DemoState {
   /** 로컬 리듀서 ID 카운터 */
   seq: number;
+  /** 라이브(실시간 DB) 방에서 현재 사용자의 room_members.id. 없으면 로컬 데모 ME_ID */
+  meId?: string;
+}
+
+function currentMeId(state: RoomState): string {
+  return state.meId ?? ME_ID;
 }
 
 /** 방 제목 최대 길이 (supabase schema: rooms.title 1~80자와 동일) */
@@ -64,7 +82,12 @@ export type RoomAction =
   | { type: 'CONSUME_AI_TOKEN' }
   | { type: 'MARK_ARTIFACT_RUN'; artifactId: string }
   | { type: 'SAVE_ARTIFACT'; artifactId: string; resultJson?: string }
-  | { type: 'RESET_DEMO'; now: number; roomAgeMs?: number };
+  | { type: 'RESET_DEMO'; now: number; roomAgeMs?: number }
+  // ---- 라이브(실시간 DB) 동기화 ----
+  | { type: 'HYDRATE_LIVE'; room: Room; members: Member[]; messages: Message[]; meId: string }
+  | { type: 'UPSERT_MESSAGE'; message: Message }
+  | { type: 'SYNC_MEMBERS'; members: Member[] }
+  | { type: 'SYNC_ROOM_ROW'; row: LiveRoomRow; code: string };
 
 export function initRoomState(nowMs: number = Date.now(), roomAgeMs: number = DEFAULT_ROOM_AGE_MS): RoomState {
   const base = createDemoState(nowMs, roomAgeMs);
@@ -96,7 +119,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
       const message: Message = {
         id,
         roomId: state.room.id,
-        memberId: ME_ID,
+        memberId: currentMeId(state),
         body: text,
         originalLang: action.locale,
         emotion: action.emotion,
@@ -162,7 +185,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
     }
 
     case 'UPDATE_PROFILE': {
-      if (action.memberId !== ME_ID) return state;
+      if (action.memberId !== currentMeId(state)) return state;
       if (action.patch.name !== undefined && !validateNickname(action.patch.name).valid) {
         return state; // UI에서 이미 막지만 리듀서에서도 이중 검증
       }
@@ -262,6 +285,48 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
       };
     }
 
+    case 'HYDRATE_LIVE': {
+      return {
+        room: action.room,
+        members: action.members,
+        messages: sortMessages(action.messages),
+        artifacts: {},
+        seq: state.seq,
+        meId: action.meId,
+      };
+    }
+
+    case 'UPSERT_MESSAGE': {
+      const exists = state.messages.some((m) => m.id === action.message.id);
+      const messages = exists
+        ? state.messages.map((m) => (m.id === action.message.id ? action.message : m))
+        : sortMessages([...state.messages, action.message]);
+      return { ...state, messages };
+    }
+
+    case 'SYNC_MEMBERS': {
+      const existing = new Map(state.members.map((m) => [m.id, m] as const));
+      const members = action.members.map((m) => {
+        const prev = existing.get(m.id);
+        if (!prev) return m;
+        // 로컬에서 꾸민 아바타·테두리·감정은 유지하고 DB의 이름·역할을 반영한다.
+        return {
+          ...m,
+          avatarUri: prev.avatarUri ?? m.avatarUri,
+          avatarRing: prev.avatarRing ?? m.avatarRing,
+          emotion: prev.emotion ?? m.emotion,
+        };
+      });
+      return { ...state, members };
+    }
+
+    case 'SYNC_ROOM_ROW': {
+      return {
+        ...state,
+        room: mapLiveRoom(action.row, state.room, action.code, state.room.replyLength),
+      };
+    }
+
     default:
       return state;
   }
@@ -305,8 +370,102 @@ export function RoomProvider({
     [state.room.room_created_at, now],
   );
 
+  // 라이브(실시간 DB) 연결 — initialState(테스트·프리셋)가 있거나 테스트 런타임이면 로컬 데모 유지
+  const liveRef = useRef<LiveRoomConnection | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const initialRoomRef = useRef(state.room);
+  const connectNameRef = useRef(state.members.find((m) => m.id === ME_ID)?.name ?? '김키위');
+  const [, setLiveStatus] = useState<'idle' | 'connecting' | 'connected' | 'disconnected'>('idle');
+  const meId = state.meId ?? ME_ID;
+
+  useEffect(() => {
+    if (initialState) return;
+    if (typeof window === 'undefined') return;
+    if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') return;
+    const config = getSupabasePublicConfig();
+    if (!config.configured) return;
+    const search = window.location.search;
+    if (isDemoModeRequested(search)) return;
+    const code = resolveLiveRoomCode(search);
+    let cancelled = false;
+
+    connectLiveRoom({
+      url: config.url,
+      anonKey: config.anonKey,
+      code,
+      nickname: connectNameRef.current,
+      callbacks: {
+        onSnapshot: (snap) => {
+          if (cancelled) return;
+          const fallback = initialRoomRef.current;
+          dispatch({
+            type: 'HYDRATE_LIVE',
+            room: mapLiveRoom(snap.room, fallback, code, fallback.replyLength),
+            members: snap.members.map(mapLiveMember),
+            messages: snap.messages.map(mapLiveMessage),
+            meId: snap.meMemberId,
+          });
+        },
+        onMessage: (row: LiveMessageRow) => {
+          if (!cancelled) dispatch({ type: 'UPSERT_MESSAGE', message: mapLiveMessage(row) });
+        },
+        onMembers: (rows: LiveMemberRow[]) => {
+          if (!cancelled) dispatch({ type: 'SYNC_MEMBERS', members: rows.map(mapLiveMember) });
+        },
+        onRoom: (row: LiveRoomRow) => {
+          if (!cancelled) dispatch({ type: 'SYNC_ROOM_ROW', row, code });
+        },
+        onStatus: (status) => {
+          if (!cancelled) setLiveStatus(status);
+        },
+      },
+    })
+      .then((conn) => {
+        if (!conn) return;
+        if (cancelled) {
+          conn.disconnect();
+          return;
+        }
+        liveRef.current = conn;
+      })
+      .catch(() => {
+        // 오프라인·연결 실패: 기존 로컬 데모 상태로 안전하게 계속 동작한다.
+      });
+
+    return () => {
+      cancelled = true;
+      const conn = liveRef.current;
+      liveRef.current = null;
+      conn?.disconnect();
+    };
+  }, [initialState]);
+
   const sendMessage = useCallback(
     (text: string, locale: Locale, emotion?: EmotionId, attachments?: MessageAttachment[]) => {
+      const trimmed = text.trim();
+      const conn = liveRef.current;
+      if (conn) {
+        if (!trimmed && !(attachments && attachments.length > 0)) return;
+        const body = trimmed || `📎 ${attachments?.[0]?.name ?? '첨부'}`;
+        const parsed = parseMentions(trimmed, stateRef.current.members);
+        void conn
+          .sendMessage({ body, locale, emotion, mentionedMemberIds: parsed.memberIds, attachments })
+          .then((ok) => {
+            if (!ok) {
+              dispatch({
+                type: 'SEND_MESSAGE',
+                text,
+                locale,
+                emotion,
+                attachments,
+                now: Date.now(),
+                withDemoReplies: false,
+              });
+            }
+          });
+        return;
+      }
       dispatch({ type: 'SEND_MESSAGE', text, locale, emotion, attachments, now: Date.now(), withDemoReplies: true });
     },
     [],
@@ -334,9 +493,11 @@ export function RoomProvider({
 
   const updateProfile = useCallback(
     (patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'emotion'>>) => {
-      dispatch({ type: 'UPDATE_PROFILE', memberId: ME_ID, patch });
+      dispatch({ type: 'UPDATE_PROFILE', memberId: liveRef.current?.meMemberId ?? meId, patch });
+      const conn = liveRef.current;
+      if (conn && patch.name) void conn.updateDisplayName(patch.name);
     },
-    [],
+    [meId],
   );
 
   const setBackground = useCallback((patch: Partial<BackgroundSettings>) => {
@@ -344,6 +505,15 @@ export function RoomProvider({
   }, []);
 
   const setRoomTitle = useCallback((title: string) => {
+    const trimmed = title.trim();
+    const conn = liveRef.current;
+    if (conn) {
+      if (!trimmed || trimmed.length > ROOM_TITLE_MAX) return;
+      void conn.updateRoomTitle(trimmed).then((ok) => {
+        if (ok) dispatch({ type: 'SET_ROOM_TITLE', title: trimmed });
+      });
+      return;
+    }
     dispatch({ type: 'SET_ROOM_TITLE', title });
   }, []);
 
@@ -359,8 +529,8 @@ export function RoomProvider({
   const toggleReplyLength = useCallback(() => dispatch({ type: 'TOGGLE_REPLY_LENGTH' }), []);
 
   const me = useMemo(
-    () => state.members.find((m) => m.id === ME_ID) ?? state.members[0]!,
-    [state.members],
+    () => state.members.find((m) => m.id === meId) ?? state.members[0]!,
+    [state.members, meId],
   );
 
   const value = useMemo<RoomContextValue>(

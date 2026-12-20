@@ -18,7 +18,7 @@
 //  7) service_role 클라이언트로 AI 메시지 기록 (RLS 우회, 단 messages 트리거가 읽기 전용 재검증)
 // ============================================================================
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
