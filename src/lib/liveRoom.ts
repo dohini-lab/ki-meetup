@@ -8,7 +8,8 @@
  *  - 여기서는 공개 anon 키만 사용한다. 서버 전용 키는 Edge Function에만 있다.
  */
 
-import type { EmotionId, Locale, Member, Message, MessageAttachment, MessageTranslations, MemberRole, ReplyLength, Room, BackgroundSettings, FontId } from '../domain/types';
+import type { EmotionId, Locale, Member, Message, MessageAttachment, MessageTranslations, MemberRole, ReplyLength, Room, BackgroundSettings, FontId, FontSizeOption } from '../domain/types';
+import { isFontSizeOption, normalizeFontSize } from '../domain/fonts';
 import { isAvatarRingId, type AvatarRingId } from '../domain/avatar';
 import { isDefaultNickname } from '../i18n/locales';
 
@@ -132,12 +133,17 @@ function parseBackground(raw: unknown, fallback: BackgroundSettings): Background
   const fontId = FONT_IDS.includes(value.fontId as FontId) ? (value.fontId as FontId) : fallback.fontId;
   const brightness = typeof value.brightness === 'number' ? value.brightness : fallback.brightness;
   const overlay = typeof value.overlay === 'number' ? value.overlay : fallback.overlay;
+  // 글씨 크기는 DB(rooms.background)에 없을 수 있으므로 로컬 저장값(fallback)을 유지한다
+  const fontSize: FontSizeOption = isFontSizeOption(value.fontSize)
+    ? value.fontSize
+    : normalizeFontSize(fallback.fontSize);
   return {
     source: value.source === 'custom' && typeof value.customUri === 'string' ? 'custom' : 'default',
     customUri: typeof value.customUri === 'string' ? value.customUri : undefined,
     brightness,
     overlay,
     fontId,
+    fontSize,
   };
 }
 

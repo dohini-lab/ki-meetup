@@ -17,6 +17,9 @@ export type ReplyLength = 'concise' | 'normal';
 
 export type FontId = 'noto' | 'pretendard' | 'nanum' | 'jua' | 'montserrat';
 
+/** 글씨 크기 4단계 — 1단계(1.0x · 14px) · 2단계(1.14x · 16px) · 3단계(1.29x · 18px) · 4단계(1.43x · 20px) */
+export type FontSizeOption = 'level1' | 'level2' | 'level3' | 'level4';
+
 export interface Member {
   id: string;
   kind: MemberRole;
@@ -104,6 +107,8 @@ export interface BackgroundSettings {
   /** 0 ~ 0.7 (어두운 오버레이) */
   overlay: number;
   fontId: FontId;
+  /** 글씨 크기 단계 (채팅 말풍선 본문 · 입력창 · 방송 스테이지 문구에 적용, localStorage 에도 저장) */
+  fontSize: FontSizeOption;
 }
 
 export interface Room {

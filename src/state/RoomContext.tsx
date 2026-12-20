@@ -30,6 +30,7 @@ import {
   type LiveRoomRow,
 } from '../lib/liveRoom';
 import { getSupabasePublicConfig, isDemoModeRequested, resolveAiInvite, resolveLiveRoomCode } from '../lib/supabaseConfig';
+import { loadStoredFontSize, saveStoredFontSize } from '../lib/fontSizeStorage';
 import type {
   Artifact,
   BackgroundSettings,
@@ -440,7 +441,11 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
 
     case 'HYDRATE_LIVE': {
       return {
-        room: action.room,
+        // 글씨 크기는 DB에 저장하지 않는 기기별 설정이라 스냅샷을 다시 받아도 현재 선택을 유지한다
+        room: {
+          ...action.room,
+          background: { ...action.room.background, fontSize: state.room.background.fontSize },
+        },
         members: action.members,
         messages: sortMessages(action.messages),
         artifacts: {},
@@ -586,11 +591,22 @@ export function RoomProvider({
   const [state, dispatch] = useReducer(
     roomReducer,
     initialState,
-    (init) =>
-      init ??
-      (detectLiveBoot(false)
-        ? initLiveLoadingState(Date.now(), locale)
-        : initRoomState(Date.now(), DEFAULT_ROOM_AGE_MS, locale)),
+    (init): RoomState => {
+      const base =
+        init ??
+        (detectLiveBoot(false)
+          ? initLiveLoadingState(Date.now(), locale)
+          : initRoomState(Date.now(), DEFAULT_ROOM_AGE_MS, locale));
+      if (init) return base; // initialState 주입(테스트·프리셋)은 그대로
+      // 새로고침 후에도 localStorage 에 저장한 글씨 크기(작게·보통·크게·아주 크게)를 유지한다
+      return {
+        ...base,
+        room: {
+          ...base.room,
+          background: { ...base.room.background, fontSize: loadStoredFontSize() },
+        },
+      };
+    },
   );
   // trial 은 1분 간격(또는 room_created_at 변경 시)으로만 다시 계산한다.
   // 예전에는 useNow(1000) 이 매초 컨텍스트 값을 바꿔 화면 전체(모든 탭·아바타·말풍선)가
@@ -850,6 +866,7 @@ export function RoomProvider({
   );
 
   const setBackground = useCallback((patch: Partial<BackgroundSettings>) => {
+    if (patch.fontSize) saveStoredFontSize(patch.fontSize);
     dispatch({ type: 'SET_BACKGROUND', patch });
   }, []);
 

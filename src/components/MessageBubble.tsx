@@ -3,6 +3,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { formatFileSize } from '../domain/attachments';
 import { getEmotion } from '../domain/emotions';
+import { scaleFontSize } from '../domain/fonts';
 import { MENTION_ALL_TOKENS } from '../domain/mentions';
 import { getMessageTranslation } from '../domain/translation';
 import type { Artifact, Locale, Member, Message } from '../domain/types';
@@ -66,6 +67,8 @@ export function MessageBubble({
   const emotion = getEmotion(message.emotion);
   const view = getMessageTranslation(message, locale, room.translateEnabled);
   const palette = member ? roleColor[member.kind] : roleColor.human;
+  // 글씨 크기 4단계(1단계 14px → 4단계 20px) — 말풍선 본문·번역에 즉시 반영
+  const fontSize = room.background.fontSize;
 
   const responderNames = (message.responderIds ?? [])
     .map((id) => members.find((m) => m.id === id)?.name)
@@ -140,7 +143,11 @@ export function MessageBubble({
             <MentionText
               body={message.body}
               members={members}
-              style={{ fontSize: 14, lineHeight: 20, color: colors.text }}
+              style={{
+                fontSize: scaleFontSize(14, fontSize),
+                lineHeight: scaleFontSize(20, fontSize),
+                color: colors.text,
+              }}
             />
           ) : null}
 
@@ -153,7 +160,17 @@ export function MessageBubble({
                     {view.sourceLang.toUpperCase()} → {view.targetLang.toUpperCase()}
                   </Text>
                 </View>
-                <Text style={styles.translationText}>{view.translation}</Text>
+                <Text
+                  style={[
+                    styles.translationText,
+                    {
+                      fontSize: scaleFontSize(13, fontSize),
+                      lineHeight: scaleFontSize(18, fontSize),
+                    },
+                  ]}
+                >
+                  {view.translation}
+                </Text>
               </View>
             ) : (
               <Text style={styles.translationUnavailable}>… {t('translateUnavailable')}</Text>

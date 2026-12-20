@@ -34,6 +34,7 @@ vi.mock('../../lib/attachFile', () => ({ pickFileFromDevice: pickFileMock, isFil
 import { I18nProvider, LOCALE_NAMES } from '../../i18n';
 import { DICTIONARIES } from '../../i18n/locales';
 import { FONT_OPTIONS } from '../../domain/fonts';
+import { FONT_SIZE_STORAGE_KEY } from '../../lib/fontSizeStorage';
 import { DIALOGUE_AI_PRESETS } from '../../domain/mockData';
 import { generateDemoReply } from '../../domain/replyLength';
 import type { Locale } from '../../domain/types';
@@ -164,6 +165,34 @@ function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string):
 
 function bodyText(): string {
   return document.body.textContent ?? '';
+}
+
+/** happy-dom(Node) 환경에는 localStorage 저장소가 없어 메모리 구현을 꽂는다 */
+function installMemoryLocalStorage(): void {
+  const store = new Map<string, string>();
+  const mock: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    getItem: (key) => (store.has(key) ? store.get(key)! : null),
+    key: (index) => Array.from(store.keys())[index] ?? null,
+    removeItem: (key) => {
+      store.delete(key);
+    },
+    setItem: (key, value) => {
+      store.set(key, String(value));
+    },
+  };
+  Object.defineProperty(window, 'localStorage', { value: mock, configurable: true, writable: true });
+}
+
+/** 정확히 그 문구만 담은 leaf 텍스트 요소의 계산된 fontSize (px) */
+function fontSizeOfLeafText(text: string): string {
+  const leaves = Array.from(document.querySelectorAll('div,span')) as HTMLElement[];
+  const matches = leaves.filter((el) => el.children.length === 0 && (el.textContent ?? '').trim() === text);
+  if (matches.length === 0) throw new Error(`텍스트를 찾을 수 없음: ${text}`);
+  return window.getComputedStyle(matches[matches.length - 1]!).fontSize;
 }
 
 /**
@@ -892,6 +921,121 @@ describe('DOM 통합 6 — 배경 편집: 폰트 5종·지원 언어 경고·사
     clickTid('font_noto');
     await settle();
     expect(bodyText()).not.toContain(DICTIONARIES.ja.fontMissingWarning.replace('{lang}', LOCALE_NAMES.ja));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 6-b — 글씨 크기 4단계 (1단계 14px → 4단계 20px)
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 6-b — 글씨 크기 4단계: ⚙️ 설정·배경/폰트 모달 연동 · 말풍선/입력창/미리보기 즉시 반영 · localStorage 저장', () => {
+  const FIRST_BODY = "다들 안녕! 오늘 합방 주제는 '주말에 바로 쓸 수 있는 미니 앱 만들기'야.";
+
+  it('⚙️ 설정 상단의 1~4단계 칩으로 바꾸면 말풍선 본문·입력창·미리보기 px 가 즉시 바뀌고 두 모달이 같은 값을 공유한다', async () => {
+    installMemoryLocalStorage();
+    window.localStorage.clear();
+    mount(freshState(), 'ko');
+    await settle();
+
+    // 홈에서 ⚙️ 설정 → 글씨 크기 섹션이 맨 위(데모 시나리오보다 위)
+    clickTid('appbar_settings');
+    await settle();
+    expect(tid('settings_modal')).not.toBeNull();
+    const sizeSection = mustTid('settings_font_size_section');
+    const testIds = Array.from(mustTid('settings_modal').querySelectorAll('[data-testid]'));
+    expect(testIds.indexOf(sizeSection)).toBeLessThan(testIds.indexOf(mustTid('demo_reset')));
+    expect(bodyText()).toContain(DICTIONARIES.ko.fontSizeLabel);
+
+    // 4개 칩 라벨: 1단계 · 2단계 · 3단계 · 4단계 — 버튼 글자 자체도 14 · 16 · 18 · 20px 로 커진다
+    for (const [id, label, px] of [
+      ['font_size_level1', '1단계', '14px'],
+      ['font_size_level2', '2단계', '16px'],
+      ['font_size_level3', '3단계', '18px'],
+      ['font_size_level4', '4단계', '20px'],
+    ] as const) {
+      expect(mustTid(id).textContent, id).toContain(label);
+      expect(window.getComputedStyle(mustTid(`${id}_label`)).fontSize, id).toBe(px);
+    }
+    // 기본 1단계: 미리보기 14px
+    expect(mustTid('font_size_level1').getAttribute('aria-checked')).toBe('true');
+    expect(window.getComputedStyle(mustTid('font_size_preview_text')).fontSize).toBe('14px');
+
+    clickTid('font_size_level4');
+    await settle();
+    expect(mustTid('font_size_level4').getAttribute('aria-checked')).toBe('true');
+    expect(window.getComputedStyle(mustTid('font_size_preview_text')).fontSize).toBe('20px');
+    expect(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY)).toBe('level4');
+
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('settings_modal');
+
+    // 채팅 탭 — 말풍선 본문 20px · 입력창 23px (16 × 1.43)
+    await openChatTab();
+    expect(fontSizeOfLeafText(FIRST_BODY)).toBe('20px');
+    expect(window.getComputedStyle(mustTid('composer_input')).fontSize).toBe('23px');
+
+    // 채팅 탭에서도 ⚙️ 를 열어 바로 2단계로: 말풍선 16px · 입력창 18px
+    clickTid('appbar_settings');
+    await settle();
+    expect(mustTid('font_size_level4').getAttribute('aria-checked')).toBe('true');
+    clickTid('font_size_level2');
+    await settle();
+    expect(window.getComputedStyle(mustTid('font_size_preview_text')).fontSize).toBe('16px');
+    expect(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY)).toBe('level2');
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('settings_modal');
+    expect(fontSizeOfLeafText(FIRST_BODY)).toBe('16px');
+    expect(window.getComputedStyle(mustTid('composer_input')).fontSize).toBe('18px');
+
+    // 홈의 폰트/배경 모달(폰트 선택)에서도 같은 2단계가 선택되어 있고, 3단계로 바꾸면 서로 연동된다
+    await openHomeTab();
+    clickTid('open_background_edit');
+    await settle();
+    expect(tid('background_modal')).not.toBeNull();
+    expect(mustTid('font_picker_size_level2').getAttribute('aria-checked')).toBe('true');
+    expect(window.getComputedStyle(mustTid('font_picker_size_preview_text')).fontSize).toBe('16px');
+    // 폰트 모달의 단계 버튼 글자도 14 · 16 · 18 · 20px
+    expect([
+      'font_picker_size_level1_label',
+      'font_picker_size_level2_label',
+      'font_picker_size_level3_label',
+      'font_picker_size_level4_label',
+    ].map((id) => window.getComputedStyle(mustTid(id)).fontSize)).toEqual([
+      '14px',
+      '16px',
+      '18px',
+      '20px',
+    ]);
+    clickTid('font_picker_size_level3');
+    await settle();
+    expect(window.getComputedStyle(mustTid('font_picker_size_preview_text')).fontSize).toBe('18px');
+    expect(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY)).toBe('level3');
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('background_modal');
+
+    // 채팅: 말풍선 18px · 입력창 21px, ⚙️ 설정에도 3단계가 선택되어 있다
+    await openChatTab();
+    expect(fontSizeOfLeafText(FIRST_BODY)).toBe('18px');
+    expect(window.getComputedStyle(mustTid('composer_input')).fontSize).toBe('21px');
+    clickTid('appbar_settings');
+    await settle();
+    expect(mustTid('font_size_level3').getAttribute('aria-checked')).toBe('true');
+    expect(window.getComputedStyle(mustTid('font_size_preview_text')).fontSize).toBe('18px');
+
+    // 1단계로 되돌리면 말풍선 14px(현재 기본) · 입력창 16px
+    clickTid('font_size_level1');
+    await settle();
+    expect(window.getComputedStyle(mustTid('font_size_preview_text')).fontSize).toBe('14px');
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('settings_modal');
+    expect(fontSizeOfLeafText(FIRST_BODY)).toBe('14px');
+    expect(window.getComputedStyle(mustTid('composer_input')).fontSize).toBe('16px');
+    expect(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY)).toBe('level1');
+    window.localStorage.clear();
   });
 });
 

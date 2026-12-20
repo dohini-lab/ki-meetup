@@ -21,6 +21,7 @@ import {
   getMentionQuery,
   resolveResponders,
 } from '../domain/mentions';
+import { scaleFontSize } from '../domain/fonts';
 import { getToolAiCreditCost } from '../domain/pricing';
 import type { EmotionId, MessageAttachment } from '../domain/types';
 import { useI18n } from '../i18n';
@@ -61,6 +62,9 @@ export const Composer = forwardRef<
   const sendErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attachSeqRef = useRef(0);
   const inputRef = useRef<TextInputInstance>(null);
+  // 글씨 크기 4단계 — 입력창에도 즉시 반영. iOS Safari 자동 줌인 방지를 위해 16px 미만으로는 줄이지 않는다.
+  const inputFontSize = Math.max(16, scaleFontSize(16, room.background.fontSize));
+  const inputLineHeight = Math.max(22, scaleFontSize(22, room.background.fontSize));
 
   // 라이브 전송 실패(낙관적 메시지 롤백) 안내 — 4초 뒤 자동으로 사라진다
   useEffect(() => {
@@ -394,7 +398,7 @@ export const Composer = forwardRef<
             placeholderTextColor={colors.muted}
             multiline
             numberOfLines={1}
-            style={styles.input}
+            style={[styles.input, { fontSize: inputFontSize, lineHeight: inputLineHeight }]}
             textAlignVertical="center"
           />
         </View>

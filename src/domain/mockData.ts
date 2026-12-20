@@ -120,6 +120,7 @@ export const DEFAULT_BACKGROUND: BackgroundSettings = {
   brightness: 1,
   overlay: 0,
   fontId: 'noto',
+  fontSize: 'level1',
 };
 
 export interface DemoState {

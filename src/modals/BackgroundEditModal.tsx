@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 import { BroadcastStage } from '../components/BroadcastStage';
+import { FontSizePicker } from '../components/FontSizePicker';
 import { ModalSheet } from '../components/ModalSheet';
 import { AppButton, Badge, MutedText, SectionCard } from '../components/ui';
 import { DEFAULT_FONT_ID, FONT_OPTIONS, getFontSupportWarning } from '../domain/fonts';
@@ -15,6 +16,7 @@ import { colors, radii } from '../theme';
  *  - 기본 B 시안(글자 없는 베이스 + 텍스트 레이어 분리형) / 사용자 갤러리 사진 선택
  *  - 16:9 실시간 미리보기 (밝기·오버레이 슬라이더는 제거됨)
  *  - SIL OFL 1.1 무료 폰트 5종 선택 + 지원 언어 배지 + 미지원 언어 경고
+ *  - 글씨 크기 4단계(1단계·2단계·3단계·4단계) — ⚙️ 설정과 같은 값(room.background.fontSize)에 연동
  */
 export function BackgroundEditModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { t, locale } = useI18n();
@@ -53,6 +55,12 @@ export function BackgroundEditModal({ visible, onClose }: { visible: boolean; on
       testID="background_modal"
       footer={<AppButton label={t('done')} onPress={onClose} tone="primary" style={{ flex: 1 }} />}
     >
+      {/* 글씨 크기 4단계 — 모달 상단에서 폰트 종류와 함께 바로 조절 */}
+      <SectionCard testID="font_picker_size_section">
+        <Text style={styles.label}>🔠 {t('fontSizeLabel')}</Text>
+        <FontSizePicker testIDPrefix="font_picker_size" />
+      </SectionCard>
+
       <View style={{ gap: 4 }}>
         <Text style={styles.previewLabel}>{t('previewLabel')}</Text>
         <BroadcastStage settings={bg} compact testID="background_preview_stage" />

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Image, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import { BACKGROUND_BASE } from '../domain/fontAssets';
-import { getFontFamily } from '../domain/fonts';
+import { getFontFamily, getFontSizeScale } from '../domain/fonts';
 import type { BackgroundSettings } from '../domain/types';
 import { useI18n } from '../i18n';
 import { colors, radii } from '../theme';
@@ -13,6 +13,7 @@ import { colors, radii } from '../theme';
  *  - 상단 헤더바: `Ki-Meetup` (딥틸) + `· LIVE` (코랄, 라이브 방) / `· DEMO` (회색, 로컬 데모)
  *  - 하단 자막 바: 현재 언어의 자막 레이어 — 언어 전환 시 즉시 교체
  *  - 사용자 사진 선택 시에도 같은 텍스트 레이어를 유지하고 밝기/오버레이만 조절
+ *  - 글씨 크기 4단계(1.0x → 1.14x → 1.29x → 1.43x)가 제목·자막 문구에 반영
  */
 export function BroadcastStage({
   settings,
@@ -36,8 +37,9 @@ export function BroadcastStage({
 
   const family = getFontFamily(settings.fontId);
   const scale = width > 0 ? width / 1280 : 0;
-  const titleSize = Math.max(13, 42 * scale);
-  const subtitleSize = Math.max(10, 31 * scale);
+  const textScale = getFontSizeScale(settings.fontSize);
+  const titleSize = Math.max(13, 42 * scale) * textScale;
+  const subtitleSize = Math.max(10, 31 * scale) * textScale;
 
   // 밝기: 1 미만이면 어둡게, 1 초과면 밝게 (과보정 방지 상한)
   const darken = settings.brightness < 1 ? Math.min(0.6, (1 - settings.brightness) * 0.9) : 0;

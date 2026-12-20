@@ -6,7 +6,7 @@
  *  - 설정 > 오픈소스 라이선스에 저작권·OFL 전문 고지
  */
 
-import type { FontId, Locale } from './types';
+import type { FontId, FontSizeOption, Locale } from './types';
 
 export interface FontOption {
   id: FontId;
@@ -109,3 +109,41 @@ export function getFontSupportWarning(id: FontId, locale: Locale): boolean {
 }
 
 export const FONT_IDS: readonly FontId[] = FONT_OPTIONS.map((f) => f.id);
+
+// ---------------------------------------------------------------------------
+// 글씨 크기 4단계 — 1단계(현재 기본 14px, 1.0x)부터 4단계(20px, 1.43x)까지
+//   1단계 1.00x → 말풍선 본문 14px
+//   2단계 1.14x → 말풍선 본문 16px
+//   3단계 1.29x → 말풍선 본문 18px
+//   4단계 1.43x → 말풍선 본문 20px
+// ---------------------------------------------------------------------------
+
+export const FONT_SIZE_OPTIONS: readonly FontSizeOption[] = ['level1', 'level2', 'level3', 'level4'];
+
+export const DEFAULT_FONT_SIZE: FontSizeOption = 'level1';
+
+/** 단계별 글씨 배율 (기본 px 에 곱한다) */
+export const FONT_SIZE_SCALES: Record<FontSizeOption, number> = {
+  level1: 1.0,
+  level2: 1.14,
+  level3: 1.29,
+  level4: 1.43,
+};
+
+export function isFontSizeOption(value: unknown): value is FontSizeOption {
+  return value === 'level1' || value === 'level2' || value === 'level3' || value === 'level4';
+}
+
+/** 저장값·DB값이 알 수 없는 값이면 1단계(현재 기본 크기)로 안전하게 fallback */
+export function normalizeFontSize(value: unknown): FontSizeOption {
+  return isFontSizeOption(value) ? value : DEFAULT_FONT_SIZE;
+}
+
+export function getFontSizeScale(value: unknown): number {
+  return FONT_SIZE_SCALES[normalizeFontSize(value)];
+}
+
+/** 기본 글씨 크기에 배율을 곱해 정수 px 로 반올림 (예: 14px × 1.43 → 20px) */
+export function scaleFontSize(basePx: number, value: unknown): number {
+  return Math.round(basePx * getFontSizeScale(value));
+}

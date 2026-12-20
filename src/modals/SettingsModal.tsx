@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { FontSizePicker } from '../components/FontSizePicker';
 import { ModalSheet } from '../components/ModalSheet';
 import { AppButton, MutedText, SectionCard } from '../components/ui';
 import { DEFAULT_ROOM_AGE_MS } from '../domain/mockData';
@@ -11,6 +12,7 @@ import { colors, radii } from '../theme';
 
 /**
  * 설정
+ *  - 글씨 크기 4단계 (1단계·2단계·3단계·4단계) — 정식 출시 후에도 남는 일반 설정 섹션
  *  - 4개 언어 즉시 전환 (ko/en/ja/es) + 기기 언어 자동 감지 표시
  *  - 실시간 번역 토글 (기본 OFF)
  *  - 데모 상태(로컬) 시간 시뮬레이션: 72시간 시작 / 23시간 남음 / 만료(읽기 전용)
@@ -41,6 +43,13 @@ export function SettingsModal({
       testID="settings_modal"
       footer={<AppButton label={t('done')} onPress={onClose} tone="primary" style={{ flex: 1 }} />}
     >
+      {/* 글씨 크기 — ⚙️ 설정 상단 · 홈/채팅 어느 탭에서 열어도 바로 조절 */}
+      <SectionCard testID="settings_font_size_section">
+        <Text style={styles.label}>🔠 {t('fontSizeLabel')}</Text>
+        <FontSizePicker testIDPrefix="font_size" />
+        <MutedText>{t('fontSizeNote')}</MutedText>
+      </SectionCard>
+
       <SectionCard>
         <Text style={styles.label}>🌐 {t('languageSection')}</Text>
         <View style={styles.langGrid}>
