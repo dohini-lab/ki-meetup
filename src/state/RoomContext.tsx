@@ -49,6 +49,38 @@ export interface RoomState extends DemoState {
   meId?: string;
   /** 라이브 방 스냅샷(HYDRATE_LIVE)을 기다리는 중 — 데모 멤버·메시지를 품지 않은 빈 상태 */
   isLoadingLive?: boolean;
+  /**
+   * 상단 새 채팅 배너용 마지막 수신 알림 — 내가 아닌 다른 사람·AI 의 **새** 메시지가
+   * UPSERT_MESSAGE(또는 데모 응답 생성)로 추가될 때만 갱신된다.
+   * 초기 로딩·가벼운 새로고침의 HYDRATE_LIVE 에서는 절대 설정되지 않는다.
+   */
+  lastIncoming?: IncomingMessageNotice;
+}
+
+/** 상단 새 채팅 배너에 쓰는 수신 메시지 요약 */
+export interface IncomingMessageNotice {
+  /** 메시지 고유 id — 같은 메시지로 배너·배지를 중복 처리하지 않기 위한 키 */
+  id: string;
+  /** 보낸 사람 room_members.id */
+  memberId: string;
+  /** 배너에 보여 줄 미리보기 본문 (첨부만 있는 메시지는 첨부 이름) */
+  preview: string;
+  /** 메시지 생성 시각(ISO) */
+  createdAt: string;
+}
+
+/**
+ * 새 채팅 배너 미리보기 문자열 만들기
+ *  - 본문이 있으면 공백을 한 줄로 정리해 앞부분만 남기고,
+ *  - 본문이 비어 있고 첨부만 있으면 `📎 {첨부 이름}` 을 보여 준다.
+ */
+export const INCOMING_PREVIEW_MAX_CHARS = 140;
+export function incomingPreviewFor(message: Message): string {
+  const body = (message.body ?? '').replace(/\s+/g, ' ').trim();
+  if (body) return body.slice(0, INCOMING_PREVIEW_MAX_CHARS);
+  const attachment = message.attachments?.[0];
+  if (attachment?.name) return `📎 ${attachment.name}`;
+  return '';
 }
 
 function currentMeId(state: RoomState): string {
@@ -230,6 +262,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
       };
       const messages: Message[] = [...state.messages, message];
       let nextSeq = seq;
+      let lastIncoming: IncomingMessageNotice | undefined = state.lastIncoming;
 
       // 로컬 데모 응답 생성: 응답 대상 대화 AI마다 현재 답변 길이 설정(절약형/일반형)으로 1건씩
       if (action.withDemoReplies) {
@@ -239,7 +272,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
           if (!responder || responder.kind !== 'dialogue_ai') return;
           const reply = nextId(nextSeq, 'msg');
           nextSeq = reply.seq;
-          messages.push({
+          const replyMessage: Message = {
             id: reply.id,
             roomId: state.room.id,
             memberId: responderId,
@@ -251,11 +284,21 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
             }),
             originalLang: action.locale,
             createdAt: new Date(action.now + (index + 1) * 1000).toISOString(),
-          });
+          };
+          messages.push(replyMessage);
+          // 데모에서도 AI 응답은 '다른 사람이 보낸 새 메시지'로 알림 대상이다 (채팅 탭을 보고 있으면 화면에서 무시)
+          if (replyMessage.memberId !== currentMeId(state)) {
+            lastIncoming = {
+              id: replyMessage.id,
+              memberId: replyMessage.memberId,
+              preview: incomingPreviewFor(replyMessage),
+              createdAt: replyMessage.createdAt,
+            };
+          }
         });
       }
 
-      return { ...state, seq: nextSeq, messages };
+      return { ...state, seq: nextSeq, messages, ...(lastIncoming ? { lastIncoming } : {}) };
     }
 
     case 'SET_EMOTION': {
@@ -422,7 +465,20 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
       const messages = exists
         ? state.messages.map((m) => (m.id === action.message.id ? action.message : m))
         : sortMessages([...state.messages, action.message]);
-      return { ...state, messages };
+      // 새로 추가된 메시지이면서 내가 보낸 것이 아닐 때만 상단 새 채팅 배너 알림을 갱신한다.
+      // (내 메시지·중복 실시간 이벤트·HYDRATE_LIVE 스냅샷은 알림을 띄우지 않는다)
+      const isNewIncoming = !exists && action.message.memberId !== currentMeId(state);
+      if (!isNewIncoming) return { ...state, messages };
+      return {
+        ...state,
+        messages,
+        lastIncoming: {
+          id: action.message.id,
+          memberId: action.message.memberId,
+          preview: incomingPreviewFor(action.message),
+          createdAt: action.message.createdAt,
+        },
+      };
     }
 
     case 'SYNC_MEMBERS': {
@@ -456,6 +512,8 @@ export interface RoomContextValue {
   artifacts: Record<string, Artifact>;
   me: Member;
   trial: TrialStatus;
+  /** 상단 새 채팅 배너용 마지막 수신 메시지 (내가 아닌 다른 사람·AI 의 새 메시지에만 설정) */
+  lastIncoming?: IncomingMessageNotice;
   /** 라이브 방 스냅샷을 기다리는 중인지 (데모 멤버가 전혀 없는 빈 상태) */
   isLoadingLive: boolean;
   /** 실제 Supabase 라이브 방에 연결됐는지 — false 면 로컬 데모 모드(가짜 AI 입장 시뮬레이션 등 허용) */
@@ -794,6 +852,7 @@ export function RoomProvider({
       artifacts: state.artifacts,
       me,
       trial,
+      lastIncoming: state.lastIncoming,
       isLoadingLive: Boolean(state.isLoadingLive),
       isLiveMode: Boolean(state.meId),
       dispatch,

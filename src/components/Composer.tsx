@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Keyboard,
@@ -25,14 +25,6 @@ import { getToolAiCreditCost } from '../domain/pricing';
 import type { EmotionId, MessageAttachment } from '../domain/types';
 import { useI18n } from '../i18n';
 import { pickFileFromDevice } from '../lib/attachFile';
-import {
-  appendSpeechTranscript,
-  extractSpeechTranscript,
-  getSpeechRecognitionCtor,
-  speechErrorKey,
-  speechLangForLocale,
-  type SpeechRecognitionLike,
-} from '../lib/speech';
 import { useRoom } from '../state/RoomContext';
 import { colors, radii, SYSTEM_FONT } from '../theme';
 import { Avatar } from './Avatar';
@@ -63,13 +55,8 @@ export const Composer = forwardRef<
   const [emotionOpen, setEmotionOpen] = useState(false);
   const [attachments, setAttachments] = useState<MessageAttachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
-  const [listening, setListening] = useState(false);
-  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
   const attachSeqRef = useRef(0);
   const inputRef = useRef<TextInputInstance>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const speechBaseRef = useRef('');
-  const speechNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const nextAttachmentId = () => {
     attachSeqRef.current += 1;
@@ -216,98 +203,8 @@ export const Composer = forwardRef<
 
   const canSend = !trial.expired && (text.trim().length > 0 || attachments.length > 0);
 
-  const clearSpeechNoticeTimer = () => {
-    if (speechNoticeTimerRef.current) {
-      clearTimeout(speechNoticeTimerRef.current);
-      speechNoticeTimerRef.current = null;
-    }
-  };
-
-  const stopSpeechRecognition = (abort = false) => {
-    const recognition = recognitionRef.current;
-    recognitionRef.current = null;
-    setListening(false);
-    if (!recognition) return;
-    try {
-      if (abort && typeof recognition.abort === 'function') recognition.abort();
-      else recognition.stop();
-    } catch {
-      // 이미 종료된 인식기는 무시한다
-    }
-  };
-
-  /** 🎤 음성 입력: 누르면 현재 앱 언어로 Web Speech API 인식을 시작하고, 다시 누르면 정지한다. */
-  const toggleMic = () => {
-    setAttachError(null);
-    if (recognitionRef.current) {
-      stopSpeechRecognition(false);
-      return;
-    }
-    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
-    if (!SpeechRecognitionCtor) {
-      // 미지원 환경(네이티브·구형 브라우저 등)은 짧은 안내만 보여 준다
-      clearSpeechNoticeTimer();
-      setSpeechNotice(t('composerMicUnsupported'));
-      speechNoticeTimerRef.current = setTimeout(() => setSpeechNotice(null), 4000);
-      return;
-    }
-    try {
-      const recognition = new SpeechRecognitionCtor();
-      recognition.lang = speechLangForLocale(locale);
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-      speechBaseRef.current = text;
-      clearSpeechNoticeTimer();
-      setSpeechNotice(null);
-      recognition.onstart = () => setListening(true);
-      recognition.onresult = (event) => {
-        const transcript = extractSpeechTranscript(event);
-        if (!transcript) return;
-        const next = appendSpeechTranscript(speechBaseRef.current, transcript);
-        setText(next);
-        setCaret(next.length);
-      };
-      recognition.onerror = (event) => {
-        if (event?.error === 'aborted') return;
-        recognitionRef.current = null;
-        setListening(false);
-        setSpeechNotice(t(speechErrorKey(event?.error)));
-      };
-      recognition.onend = () => {
-        recognitionRef.current = null;
-        setListening(false);
-      };
-      recognitionRef.current = recognition;
-      setListening(true);
-      recognition.start();
-    } catch {
-      recognitionRef.current = null;
-      setListening(false);
-      setSpeechNotice(t('composerMicError'));
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      clearSpeechNoticeTimer();
-      const recognition = recognitionRef.current;
-      recognitionRef.current = null;
-      try {
-        if (recognition) {
-          if (typeof recognition.abort === 'function') recognition.abort();
-          else recognition.stop();
-        }
-      } catch {
-        // 무시
-      }
-    };
-  }, []);
-
   const submit = () => {
     if (!canSend) return;
-    // 음성 인식 중이면 결과가 지워진 입력창을 다시 덮어쓰지 않도록 먼저 중단한다
-    if (recognitionRef.current) stopSpeechRecognition(true);
     sendMessage(text, locale, selectedEmotion, attachments.length > 0 ? attachments : undefined);
     setText('');
     setCaret(0);
@@ -315,8 +212,6 @@ export const Composer = forwardRef<
     setAttachments([]);
     setAttachError(null);
     setEmotionOpen(false);
-    setSpeechNotice(null);
-    clearSpeechNoticeTimer();
     // 전송 직후 자판을 내려(iOS Safari·네이티브 모두) 위쪽 채팅 말풍선이 가리지 않게 한다
     inputRef.current?.blur();
     Keyboard.dismiss();
@@ -444,16 +339,6 @@ export const Composer = forwardRef<
         </Text>
       ) : null}
 
-      {listening || speechNotice ? (
-        <Text
-          style={[styles.speechStatus, listening && styles.speechStatusLive]}
-          testID="composer_mic_status"
-          accessibilityLiveRegion="polite"
-        >
-          {listening ? t('composerMicListening') : speechNotice}
-        </Text>
-      ) : null}
-
       {/* 입력칸 + 전송 — 입력칸 래퍼에 flex:1 · minWidth:0을 줘 전송 버튼이 오른쪽으로 삐져나가지 않게 한다 */}
       <View style={styles.inputRow}>
         <View style={styles.inputWrap}>
@@ -564,19 +449,6 @@ export const Composer = forwardRef<
         >
           <Text style={styles.squareBtnText} numberOfLines={1}>
             📎 {t('composerFileButton')}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          testID="composer_mic_button"
-          onPress={toggleMic}
-          accessibilityRole="button"
-          accessibilityState={{ selected: listening }}
-          accessibilityLabel={listening ? t('composerMicStop') : t('composerMicButton')}
-          style={[styles.squareBtn, styles.micBtn, listening && styles.micBtnActive]}
-        >
-          <Text style={[styles.micBtnText, listening && styles.micBtnTextLive]} numberOfLines={1}>
-            {listening ? '⏹' : '🎤'}
           </Text>
         </Pressable>
       </View>
@@ -741,15 +613,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.danger,
   },
-  speechStatus: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: colors.muted,
-    lineHeight: 15,
-  },
-  speechStatusLive: {
-    color: colors.coral,
-  },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -827,21 +690,6 @@ const styles = StyleSheet.create({
   },
   squareBtnTextActive: {
     color: colors.white,
-  },
-  micBtn: {
-    paddingHorizontal: 5,
-    minWidth: 30,
-  },
-  micBtnActive: {
-    backgroundColor: colors.coralSoft,
-    borderColor: colors.coral,
-  },
-  micBtnText: {
-    fontSize: 13,
-    lineHeight: 15,
-  },
-  micBtnTextLive: {
-    color: colors.coral,
   },
   readOnlyBox: {
     backgroundColor: colors.dangerSoft,

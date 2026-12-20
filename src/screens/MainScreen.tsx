@@ -88,6 +88,33 @@ export const PULL_REFRESH_DIRECTION_RATIO = 1.5;
 /** `↻ 새로고침…` 인디케이터를 보여 준 뒤 페이지를 새로고침하기까지의 시간(ms) */
 export const PULL_REFRESH_DELAY_MS = 450;
 
+/** 카톡식 상단 새 채팅 배너가 자동으로 닫히기까지의 시간(ms) */
+export const NEW_CHAT_BANNER_MS = 3500;
+/** Meetup 탭 읽지 않은 메시지 배지에 표시하는 최대 숫자 (초과 시 '9+') */
+export const UNREAD_BADGE_MAX_COUNT = 9;
+/** 상단 배너 미리보기의 최대 글자 수 (1~2줄 말줄임은 numberOfLines 가 처리) */
+export const NEW_CHAT_BANNER_PREVIEW_MAX = 140;
+
+/** 상단 새 채팅 배너 상태 */
+interface ChatBannerState {
+  id: string;
+  memberId: string;
+  name: string;
+  preview: string;
+}
+
+/** 배너 미리보기 본문을 한 줄로 정리하고 최대 길이로 자른다 (줄바꿈·연속 공백 → 공백 1칸) */
+export function formatBannerPreview(raw: string, maxChars: number = NEW_CHAT_BANNER_PREVIEW_MAX): string {
+  const cleaned = (raw ?? '').replace(/\s+/g, ' ').trim();
+  return cleaned.length > maxChars ? `${cleaned.slice(0, maxChars - 1)}…` : cleaned;
+}
+
+/** 읽지 않은 메시지 수 → 배지 표기 (1~9는 숫자, 10 이상은 '9+') */
+export function formatUnreadBadge(count: number): string {
+  if (count <= 0) return '';
+  return count > UNREAD_BADGE_MAX_COUNT ? `${UNREAD_BADGE_MAX_COUNT}+` : String(count);
+}
+
 /**
  * 당겨서 새로고침(Pull-to-Refresh) 판정
  *  - 스크롤이 맨 위(scrollY <= 0)이고, 아래로 70px 초과 && 세로 이동 > |가로 이동| * 1.5 일 때만 true.
@@ -211,7 +238,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   const { t, locale } = useI18n();
   const { width: viewportWidth } = useWindowDimensions();
   const compactHeader = viewportWidth > 0 && viewportWidth < COMPACT_HEADER_BREAKPOINT;
-  const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle, isLiveMode, refreshLive } = useRoom();
+  const { room, members, messages, artifacts, me, lastIncoming, toggleTranslate, setRoomTitle, isLiveMode, refreshLive } = useRoom();
   const composerRef = useRef<ComposerHandle>(null);
   const chatScrollRef = useRef<ScrollViewInstance>(null);
   const [tab, setTab] = useState<MainTab>(initialTab);
@@ -226,6 +253,36 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const pullTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  /** Meetup 탭 버튼에 표시할 읽지 않은 새 메시지 개수 (홈에 있는 동안 상대가 보낸 메시지) */
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  /** 홈 탭 화면 상단에 띄우는 카톡식 새 채팅 배너 */
+  const [chatBanner, setChatBanner] = useState<ChatBannerState | null>(null);
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 이미 배너·배지 처리한 수신 메시지 id (같은 메시지 중복 처리 방지) */
+  const handledIncomingIdRef = useRef<string | null>(null);
+
+  const clearBannerTimer = useCallback(() => {
+    if (bannerTimerRef.current) {
+      clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+  }, []);
+
+  /**
+   * 탭 전환 — Meetup(chat) 탭으로 들어가면 상단 배너를 닫고 읽지 않은 배지를 지운다.
+   * (탭 버튼·홈의 이동 버튼·배너 탭·좌우 스와이프 모두 이 함수를 거친다)
+   */
+  const selectTab = useCallback(
+    (next: MainTab) => {
+      setTab(next);
+      if (next === 'chat') {
+        clearBannerTimer();
+        setChatBanner(null);
+        setUnreadChatCount(0);
+      }
+    },
+    [clearBannerTimer],
+  );
 
   /**
    * 홈 맨 위에서 아래로 당기면 `↻ 새로고침…` 인디케이터를 띄우고 새로고침한다.
@@ -327,6 +384,33 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m] as const)), [members]);
   const fontOption = getFontOption(room.background.fontId);
 
+  /**
+   * 상대(내가 아닌 다른 사람·AI)가 새 메시지를 보내면
+   *  - 홈 탭에 있을 때만: 화면 상단에 `💬 {보낸사람}: {미리보기}` 배너를 3.5초간 띄우고
+   *    Meetup 탭 버튼에 읽지 않은 개수 배지를 올린다.
+   *  - 채팅(Meetup) 탭을 보고 있으면 이미 읽은 것으로 보고 아무것도 띄우지 않는다.
+   *  - 이 알림은 UPSERT_MESSAGE(새 메시지)로만 생기며 HYDRATE_LIVE(초기 로딩·새로고침)에서는 오지 않는다.
+   */
+  useEffect(() => {
+    if (!lastIncoming) return;
+    if (handledIncomingIdRef.current === lastIncoming.id) return;
+    handledIncomingIdRef.current = lastIncoming.id;
+    if (lastIncoming.memberId === me.id) return;
+    if (tabRef.current !== 'home') return;
+    const senderName = memberById.get(lastIncoming.memberId)?.name?.trim() || t('newMessageSenderFallback');
+    const preview = formatBannerPreview(lastIncoming.preview);
+    setChatBanner({ id: lastIncoming.id, memberId: lastIncoming.memberId, name: senderName, preview });
+    setUnreadChatCount((count) => count + 1);
+    clearBannerTimer();
+    bannerTimerRef.current = setTimeout(() => {
+      bannerTimerRef.current = null;
+      setChatBanner(null);
+    }, NEW_CHAT_BANNER_MS);
+  }, [lastIncoming, memberById, me.id, t, clearBannerTimer]);
+
+  // 언마운트 시 배너 자동 닫힘 타이머 정리
+  useEffect(() => clearBannerTimer, [clearBannerTimer]);
+
   /** 채팅 탭 상단에 고정할 공유된 IT 결과물: 가장 최근 메시지에 첨부된 결과물 우선 */
   const sharedArtifact = useMemo<Artifact | undefined>(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -366,8 +450,8 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     const end = readTouchPoint(e, true);
     if (!end) return;
     const next = resolveSwipeTab(start, end);
-    if (next) setTab(next);
-  }, []);
+    if (next) selectTab(next);
+  }, [selectTab]);
 
   const handleTouchCancel = useCallback(() => {
     swipeStartRef.current = null;
@@ -414,7 +498,11 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     const isHorizontalRegionTarget = (target: EventTarget | null): boolean => {
       const el = target as Element | null;
       if (!el || typeof el.closest !== 'function') return false;
-      return Boolean(el.closest('[data-testid="chat_composer_dock"], [data-testid="participant_strip_region"]'));
+      return Boolean(
+        el.closest(
+          '[data-testid="chat_composer_dock"], [data-testid="participant_strip_region"], [data-testid="new_chat_banner"]',
+        ),
+      );
     };
     const onTouchStart = (event: TouchEvent) => {
       if (ignoreSwipeRef.current || isHorizontalRegionTarget(event.target)) {
@@ -438,7 +526,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       if (!end) return;
       const next = resolveSwipeTab(from, end);
       if (next) {
-        setTab(next);
+        selectTab(next);
         return;
       }
       // 홈 탭 맨 위에서 아래로 쭉 당기면(세로 dy > 70 && dy > |dx| * 1.5) 새로고침
@@ -459,7 +547,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       node.removeEventListener('touchend', onTouchEnd);
       node.removeEventListener('touchcancel', onTouchCancel);
     };
-  }, [triggerPullRefresh]);
+  }, [triggerPullRefresh, selectTab]);
 
   const openSandbox = useCallback((artifactId: string) => {
     setFileArtifactId(null);
@@ -564,7 +652,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
         <View style={styles.tabBarInner}>
           <Pressable
             testID="tab_home"
-            onPress={() => setTab('home')}
+            onPress={() => selectTab('home')}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'home' }}
             aria-selected={tab === 'home'}
@@ -577,16 +665,27 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
           </Pressable>
           <Pressable
             testID="tab_chat"
-            onPress={() => setTab('chat')}
+            onPress={() => selectTab('chat')}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'chat' }}
             aria-selected={tab === 'chat'}
-            accessibilityLabel={t('tabChat')}
+            accessibilityLabel={
+              unreadChatCount > 0
+                ? `${t('tabChat')} · ${t('unreadMessagesLabel', { n: unreadChatCount })}`
+                : t('tabChat')
+            }
             style={[styles.tabBtn, tab === 'chat' && styles.tabBtnActive]}
           >
-            <Text style={[styles.tabBtnText, tab === 'chat' && styles.tabBtnTextActive]} numberOfLines={1}>
-              {t('tabChat')}
-            </Text>
+            <View style={styles.tabLabelRow}>
+              <Text style={[styles.tabBtnText, tab === 'chat' && styles.tabBtnTextActive]} numberOfLines={1}>
+                {t('tabChat')}
+              </Text>
+              {unreadChatCount > 0 ? (
+                <View style={styles.tabUnreadBadge} testID="tab_chat_unread_badge">
+                  <Text style={styles.tabUnreadBadgeText}>{formatUnreadBadge(unreadChatCount)}</Text>
+                </View>
+              ) : null}
+            </View>
           </Pressable>
         </View>
       </View>
@@ -599,6 +698,23 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
         onTouchEnd={Platform.OS === 'web' ? undefined : handleTouchEnd}
         onTouchCancel={Platform.OS === 'web' ? undefined : handleTouchCancel}
       >
+      {/* 카톡식 상단 새 채팅 배너 — 홈 탭에 있는 동안 상대가 새 메시지를 보내면 3.5초간 뜨고, 탭하면 Meetup 탭으로 이동 */}
+      {tab === 'home' && chatBanner ? (
+        <View style={styles.newChatBannerLayer} pointerEvents="box-none" testID="new_chat_banner_layer">
+          <Pressable
+            testID="new_chat_banner"
+            onPress={() => selectTab('chat')}
+            onTouchStart={markHorizontalRegion}
+            accessibilityRole="button"
+            accessibilityLabel={t('newMessageBannerA11y', { name: chatBanner.name, message: chatBanner.preview })}
+            style={({ pressed }) => [styles.newChatBanner, pressed && styles.newChatBannerPressed]}
+          >
+            <Text style={styles.newChatBannerText} numberOfLines={2} testID="new_chat_banner_text">
+              💬 {chatBanner.name}: {chatBanner.preview}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
       {pullRefreshing ? (
         <View style={styles.pullRefreshOverlay} pointerEvents="none" testID="pull_refresh_indicator">
           <Text style={styles.pullRefreshText}>{t('pullToRefresh')}</Text>
@@ -745,7 +861,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
 
             <Pressable
               testID="home_go_chat"
-              onPress={() => setTab('chat')}
+              onPress={() => selectTab('chat')}
               accessibilityRole="button"
               accessibilityLabel={t('goToChat')}
               style={({ pressed }) => [styles.goChatBtn, pressed && { opacity: 0.85 }]}
@@ -1121,6 +1237,60 @@ const styles = StyleSheet.create({
   },
   tabBtnTextActive: {
     color: colors.white,
+  },
+  tabLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    minWidth: 0,
+    maxWidth: '100%',
+  },
+  /** Meetup 탭 버튼의 읽지 않은 새 메시지 숫자 배지 */
+  tabUnreadBadge: {
+    minWidth: 17,
+    height: 17,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: colors.coral,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabUnreadBadgeText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: '900',
+    lineHeight: 12,
+  },
+  /** 카톡식 상단 새 채팅 배너 — 탭 콘텐츠 맨 위에 겹쳐 띄운다 (레이아웃 밀림 없음) */
+  newChatBannerLayer: {
+    position: 'absolute',
+    top: 8,
+    left: 12,
+    right: 12,
+    zIndex: 40,
+    alignItems: 'center',
+  },
+  newChatBanner: {
+    width: '100%',
+    maxWidth: 600,
+    minWidth: 0,
+    backgroundColor: colors.card,
+    borderRadius: radii.lg,
+    borderWidth: 1.5,
+    borderColor: colors.tealSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    boxShadow: '0 4px 14px rgba(11, 59, 53, 0.18)',
+  },
+  newChatBannerPressed: {
+    backgroundColor: colors.mintSoft,
+  },
+  newChatBannerText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.text,
+    lineHeight: 18,
   },
   scrollContent: {
     padding: 12,

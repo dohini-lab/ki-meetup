@@ -422,113 +422,6 @@ describe('DOM 통합 2-2 — 상단 헤더 새로고침 버튼', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 시나리오 2-3 — Meetup 입력창 🎤 음성 입력 (Web Speech API)
-// ---------------------------------------------------------------------------
-
-describe('DOM 통합 2-3 — Meetup 입력창 마이크 버튼', () => {
-  it('미지원 브라우저에서는 🎤 버튼을 누르면 짧은 안내가 뜬다', async () => {
-    const w = window as unknown as Record<string, unknown>;
-    const prevSR = w.SpeechRecognition;
-    const prevWSR = w.webkitSpeechRecognition;
-    delete w.SpeechRecognition;
-    delete w.webkitSpeechRecognition;
-    try {
-      mount(freshState());
-      await settle();
-      await openChatTab();
-
-      const mic = mustTid('composer_mic_button');
-      expect(mic.textContent).toContain('🎤');
-      expect(mic.getAttribute('aria-label')).toBe('음성 입력');
-
-      clickTid('composer_mic_button');
-      await settle();
-      expect(mustTid('composer_mic_status').textContent).toContain(DICTIONARIES.ko.composerMicUnsupported);
-    } finally {
-      if (prevSR === undefined) delete w.SpeechRecognition;
-      else w.SpeechRecognition = prevSR;
-      if (prevWSR === undefined) delete w.webkitSpeechRecognition;
-      else w.webkitSpeechRecognition = prevWSR;
-    }
-  });
-
-  it('지원 브라우저에서는 누르면 녹음 중 표시, 음성 결과가 입력창에 채워지고 다시 누르면 정지한다', async () => {
-    let lastRecognition: FakeSpeechRecognition | null = null;
-    class FakeSpeechRecognition {
-      lang = '';
-      continuous = false;
-      interimResults = false;
-      maxAlternatives = 1;
-      onstart: (() => void) | null = null;
-      onresult: ((event: unknown) => void) | null = null;
-      onerror: ((event: { error?: string }) => void) | null = null;
-      onend: (() => void) | null = null;
-      started = 0;
-      stopped = 0;
-      constructor() {
-        lastRecognition = this;
-      }
-      start() {
-        this.started += 1;
-        this.onstart?.();
-      }
-      stop() {
-        this.stopped += 1;
-        this.onend?.();
-      }
-      abort() {
-        this.onend?.();
-      }
-    }
-    const w = window as unknown as Record<string, unknown>;
-    const prevSR = w.SpeechRecognition;
-    const prevWSR = w.webkitSpeechRecognition;
-    w.SpeechRecognition = FakeSpeechRecognition;
-    try {
-      mount(freshState());
-      await settle();
-      await openChatTab();
-
-      const input = mustTid<HTMLInputElement | HTMLTextAreaElement>('composer_input');
-      typeInto(input, '기존 ');
-      await settle();
-
-      clickTid('composer_mic_button');
-      await settle();
-      const recognition = lastRecognition as FakeSpeechRecognition | null;
-      expect(recognition).not.toBeNull();
-      expect(recognition!.lang).toBe('ko-KR');
-      expect(recognition!.continuous).toBe(true);
-      expect(recognition!.interimResults).toBe(true);
-      expect(recognition!.started).toBe(1);
-      expect(mustTid('composer_mic_button').textContent).toContain('⏹');
-      expect(mustTid('composer_mic_status').textContent).toContain('음성을 듣고 있어요');
-
-      act(() => {
-        recognition!.onresult?.({
-          resultIndex: 0,
-          results: [{ isFinal: true, 0: { transcript: '안녕 키클아' } }],
-        });
-      });
-      await settle();
-      expect(mustTid<HTMLInputElement>('composer_input').value).toBe('기존 안녕 키클아');
-
-      // 다시 누르면 정지하고 녹음 중 표시가 사라진다
-      clickTid('composer_mic_button');
-      await settle();
-      expect(recognition!.stopped).toBe(1);
-      expect(tid('composer_mic_status')).toBeNull();
-      expect(mustTid('composer_mic_button').textContent).toContain('🎤');
-    } finally {
-      if (prevSR === undefined) delete w.SpeechRecognition;
-      else w.SpeechRecognition = prevSR;
-      if (prevWSR === undefined) delete w.webkitSpeechRecognition;
-      else w.webkitSpeechRecognition = prevWSR;
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
 // 시나리오 3 — 72시간 경과 시 읽기 전용 전환
 // ---------------------------------------------------------------------------
 
@@ -1343,25 +1236,28 @@ describe('DOM 통합 11 — 입력창 포커스 시 자동 접기와 슬림 입�
     expect(tid('artifact_window_open_file')).toBeNull();
   });
 
-  it('답변 길이 토글 버튼 1개가 절약형 ↔ 일반형으로 즉시 전환되고 툴바는 6개 버튼뿐이다', async () => {
+  it('답변 길이 토글 버튼 1개가 절약형 ↔ 일반형으로 즉시 전환되고 툴바는 5개 버튼뿐이다', async () => {
     mount(freshState(), 'ko');
     await settle();
     await openChatTab();
 
     const toolbar = mustTid('composer_toolbar');
-    // 하단 툴바 버튼은 정확히 6개: 답변 길이 토글 · 감정 · 멘션 · 사진 · 파일 · 마이크
+    // 하단 툴바 버튼은 정확히 5개: 답변 길이 토글 · 감정 · 멘션 · 사진 · 파일 (🎤 마이크 버튼 없음)
     for (const id of [
       'composer_reply_toggle',
       'composer_emotion_button',
       'composer_mention_button',
       'composer_photo_button',
       'composer_file_button',
-      'composer_mic_button',
     ]) {
       expect(toolbar.contains(mustTid(id)), id).toBe(true);
     }
     const buttons = Array.from(toolbar.querySelectorAll('button, [role="button"]'));
-    expect(buttons).toHaveLength(6);
+    expect(buttons).toHaveLength(5);
+    // 제거한 🎤 마이크 버튼·녹음 안내는 렌더되지 않는다
+    expect(tid('composer_mic_button')).toBeNull();
+    expect(tid('composer_mic_status')).toBeNull();
+    expect(toolbar.textContent ?? '').not.toContain('🎤');
 
     const toggle = mustTid('composer_reply_toggle');
     expect(toggle.textContent).toBe(`💬 ${DICTIONARIES.ko.replyLengthNormalShort}`);
