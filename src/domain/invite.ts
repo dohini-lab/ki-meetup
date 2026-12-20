@@ -43,7 +43,6 @@ export function buildExternalAiMember(
     id: idExists ? `${preset.id}_${nowMs}` : preset.id,
     kind: 'dialogue_ai',
     name: preset.name,
-    avatar: preset.avatar,
     color: preset.color,
     bio: preset.bio,
     language: preset.language,

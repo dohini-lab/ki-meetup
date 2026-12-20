@@ -114,43 +114,6 @@ export function Loading({ label }: { label?: string }) {
   );
 }
 
-export function AvatarCircle({
-  emoji,
-  color,
-  size = 40,
-  emotionFace,
-  dimmed = false,
-}: {
-  emoji: string;
-  color: string;
-  size?: number;
-  emotionFace?: string;
-  dimmed?: boolean;
-}) {
-  return (
-    <View
-      style={[
-        styles.avatar,
-        {
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          borderColor: color,
-          backgroundColor: `${color}1F`,
-          opacity: dimmed ? 0.6 : 1,
-        },
-      ]}
-    >
-      <Text style={{ fontSize: size * 0.5 }}>{emoji}</Text>
-      {emotionFace ? (
-        <View style={[styles.avatarEmotion, { width: size * 0.44, height: size * 0.44, borderRadius: size * 0.22 }]}>
-          <Text style={{ fontSize: size * 0.26 }}>{emotionFace}</Text>
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   button: {
     borderRadius: radii.md,
@@ -207,20 +170,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
     backgroundColor: colors.cream,
-  },
-  avatar: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-  },
-  avatarEmotion: {
-    position: 'absolute',
-    right: -3,
-    bottom: -3,
-    backgroundColor: colors.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
   },
 });

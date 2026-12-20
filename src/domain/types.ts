@@ -3,6 +3,8 @@
  * Supabase 테이블(rooms / room_members / messages / artifacts / invites)과 1:1로 맞춘다.
  */
 
+import type { AvatarRingId } from './avatar';
+
 export type Locale = 'ko' | 'en' | 'ja' | 'es';
 
 /** room_members.role — 사람 · 대화 AI · 도구 AI */
@@ -19,8 +21,11 @@ export interface Member {
   id: string;
   kind: MemberRole;
   name: string;
-  /** 아바타(이모지 기반 프리셋) */
-  avatar: string;
+  /** 아바타 사진(갤러리에서 고른 1:1 이미지). 없으면 기본 실루엣 아바타 */
+  avatarUri?: string;
+  /** 아바타 꾸미기: 테두리 컬러 링 */
+  avatarRing?: AvatarRingId;
+  /** 레거시 색상(아바타는 Avatar 컴포넌트가 링·기본값으로 렌더) */
   color: string;
   bio: string;
   emotion?: EmotionId;

@@ -66,7 +66,6 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
       id: 'ai_external_luna',
       kind: 'dialogue_ai' as const,
       name: '루나',
-      avatar: '🌙',
       color: '#8B6FD6',
       bio: '외부 AI',
       language: 'en' as const,
@@ -90,7 +89,6 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
       id: 'tool_new',
       kind: 'tool_ai' as const,
       name: '새 도구',
-      avatar: '🧰',
       color: '#B9852B',
       bio: 'tool',
       creditsPerRun: 4,
@@ -111,12 +109,13 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
     const ok = roomReducer(state, {
       type: 'UPDATE_PROFILE',
       memberId: 'u_kiwi',
-      patch: { name: '키위오빠', bio: '주말 합방 중', avatar: '🌟', emotion: 'fire' },
+      patch: { name: '키위오빠', bio: '주말 합방 중', avatarUri: 'file:///kiwi.png', avatarRing: 'coral', emotion: 'fire' },
     });
     const me = ok.members.find((m) => m.id === 'u_kiwi')!;
     expect(me.name).toBe('키위오빠');
     expect(me.bio).toBe('주말 합방 중');
-    expect(me.avatar).toBe('🌟');
+    expect(me.avatarUri).toBe('file:///kiwi.png');
+    expect(me.avatarRing).toBe('coral');
     expect(me.emotion).toBe('fire');
 
     const tooLong = roomReducer(state, {

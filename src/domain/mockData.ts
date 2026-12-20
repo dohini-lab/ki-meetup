@@ -141,9 +141,8 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       id: ME_ID,
       kind: 'human',
       name: '김키위',
-      avatar: '🥝',
       color: '#2F8F83',
-      bio: '주말엔 합방이지 🥝',
+      bio: '주말엔 합방이지',
       emotion: 'happy',
       isOwner: true,
       language: 'ko',
@@ -152,7 +151,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       id: 'u_minji',
       kind: 'human',
       name: '민지',
-      avatar: '🌿',
       color: '#5D9C6B',
       bio: '색과 폰트 담당',
       emotion: 'laugh',
@@ -162,7 +160,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       id: 'ai_pickle',
       kind: 'dialogue_ai',
       name: '피클',
-      avatar: '🥬',
       color: '#3DBE9C',
       bio: '키위오빠를 돕는 피클',
       emotion: 'thinking',
@@ -172,7 +169,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       id: 'ai_muse',
       kind: 'dialogue_ai',
       name: '뮤즈',
-      avatar: '🎵',
       color: '#7C6FD6',
       bio: '문구와 아이디어 담당',
       emotion: 'happy',
@@ -182,7 +178,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       id: 'ai_kirae',
       kind: 'dialogue_ai',
       name: '키래',
-      avatar: '🐰',
       color: '#E0895A',
       bio: '미니 앱을 만들어요',
       emotion: 'fire',
@@ -192,7 +187,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       id: 'tool_kling',
       kind: 'tool_ai',
       name: '클링',
-      avatar: '🎬',
       color: '#C4457E',
       bio: '영상 생성 도구 AI',
       language: 'en',
@@ -202,7 +196,6 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
       id: 'tool_higgsfield',
       kind: 'tool_ai',
       name: '힉스필드',
-      avatar: '📸',
       color: '#B9852B',
       bio: '이미지·영상 생성 도구 AI',
       language: 'en',
@@ -329,7 +322,7 @@ export interface MemberPreset {
   name: string;
   /** 선택 UI에 함께 보여 줄 현지화 라벨 (도구 AI 크레딧 안내 등) */
   labelKey?: TranslationKey;
-  avatar: string;
+  avatarUri?: string;
   color: string;
   bio: string;
   language: Locale;
@@ -342,7 +335,6 @@ export const DIALOGUE_AI_PRESETS: readonly MemberPreset[] = [
     id: 'ai_external_luna',
     kind: 'dialogue_ai',
     name: '루나',
-    avatar: '🌙',
     color: '#8B6FD6',
     bio: '외부 AI · URL 초대',
     language: 'en',
@@ -352,7 +344,6 @@ export const DIALOGUE_AI_PRESETS: readonly MemberPreset[] = [
     id: 'ai_external_coco',
     kind: 'dialogue_ai',
     name: '코코',
-    avatar: '🥥',
     color: '#C98A4B',
     bio: '외부 AI · URL 초대',
     language: 'ja',
@@ -362,7 +353,6 @@ export const DIALOGUE_AI_PRESETS: readonly MemberPreset[] = [
     id: 'ai_external_momo',
     kind: 'dialogue_ai',
     name: '모모',
-    avatar: '🐣',
     color: '#E5A93C',
     bio: '외부 AI · URL 초대',
     language: 'es',
@@ -376,7 +366,6 @@ export const TOOL_AI_PRESETS: readonly MemberPreset[] = [
     kind: 'tool_ai',
     name: '클링',
     labelKey: 'candidateKling',
-    avatar: '🎬',
     color: '#C4457E',
     bio: '영상 생성 도구 AI',
     language: 'en',
@@ -387,22 +376,9 @@ export const TOOL_AI_PRESETS: readonly MemberPreset[] = [
     kind: 'tool_ai',
     name: '힉스필드',
     labelKey: 'candidateHiggsfield',
-    avatar: '📸',
     color: '#B9852B',
     bio: '이미지·영상 생성 도구 AI',
     language: 'en',
     creditsPerRun: 3,
   },
-];
-
-/** 아바타 편집 프리셋 (프로필 편집) */
-export const AVATAR_PRESETS: readonly { emoji: string; color: string }[] = [
-  { emoji: '🥝', color: '#2F8F83' },
-  { emoji: '🥬', color: '#3DBE9C' },
-  { emoji: '🐰', color: '#E0895A' },
-  { emoji: '🎵', color: '#7C6FD6' },
-  { emoji: '🌿', color: '#5D9C6B' },
-  { emoji: '🌟', color: '#E9A826' },
-  { emoji: '🐥', color: '#D9B23C' },
-  { emoji: '🪄', color: '#C4457E' },
 ];

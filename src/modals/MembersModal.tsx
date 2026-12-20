@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ModalSheet } from '../components/ModalSheet';
-import { AppButton, AvatarCircle, Badge, MutedText, SectionCard } from '../components/ui';
+import { Avatar } from '../components/Avatar';
+import { AppButton, Badge, MutedText, SectionCard } from '../components/ui';
 import { roleLabelKey } from '../components/roleHelpers';
 import { getDialogueAiCapacity, getToolAiCreditCost } from '../domain/pricing';
 import { DIALOGUE_AI_PRESETS, TOOL_AI_PRESETS, type MemberPreset } from '../domain/mockData';
@@ -34,7 +35,6 @@ export function MembersModal({
     id: preset.id,
     kind: preset.kind,
     name: preset.name,
-    avatar: preset.avatar,
     color: preset.color,
     bio: preset.bio,
     language: preset.language,
@@ -109,7 +109,7 @@ export function MembersModal({
             const credit = getToolAiCreditCost(m);
             return (
               <View key={m.id} style={styles.memberRow}>
-                <AvatarCircle emoji={m.avatar} color={m.color} size={34} />
+                <Avatar uri={m.avatarUri} ring={m.avatarRing} size={34} testID={`member_avatar_${m.id}`} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={styles.memberName} numberOfLines={1}>
                     {m.isOwner ? '👑 ' : ''}
@@ -147,7 +147,7 @@ export function MembersModal({
                 testID={`add_dialogue_${p.id}`}
                 style={[styles.presetRow, exists && { opacity: 0.45 }]}
               >
-                <AvatarCircle emoji={p.avatar} color={p.color} size={32} />
+                <Avatar uri={p.avatarUri} size={32} testID={`preset_avatar_${p.id}`} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.presetName}>{p.name}</Text>
                   <MutedText>{t('externalBadge')} · URL</MutedText>
@@ -178,7 +178,7 @@ export function MembersModal({
                 testID={`add_tool_${p.id}`}
                 style={[styles.presetRow, exists && { opacity: 0.45 }]}
               >
-                <AvatarCircle emoji={p.avatar} color={p.color} size={32} />
+                <Avatar uri={p.avatarUri} size={32} testID={`preset_avatar_${p.id}`} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.presetName}>{p.name}</Text>
                   <MutedText>{p.labelKey ? t(p.labelKey) : ''}</MutedText>

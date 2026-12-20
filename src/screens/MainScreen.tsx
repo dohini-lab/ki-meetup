@@ -14,7 +14,7 @@ import { Composer, type ComposerHandle } from '../components/Composer';
 import { MessageBubble } from '../components/MessageBubble';
 import { ParticipantStrip } from '../components/ParticipantStrip';
 import { PricingBanner } from '../components/PricingBanner';
-import { AvatarCircle } from '../components/ui';
+import { Avatar } from '../components/Avatar';
 import { getFontOption } from '../domain/fonts';
 import { useNow } from '../hooks/useNow';
 import { useI18n, LOCALE_NAMES } from '../i18n';
@@ -105,7 +105,7 @@ export function MainScreen() {
               accessibilityLabel={t('profile')}
               style={{ marginLeft: 2 }}
             >
-              <AvatarCircle emoji={me.avatar} color={me.color} size={32} />
+              <Avatar uri={me.avatarUri} ring={me.avatarRing} size={34} testID="appbar_avatar" />
             </Pressable>
             <Pressable
               testID="appbar_settings"

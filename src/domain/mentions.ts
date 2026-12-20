@@ -55,7 +55,8 @@ export interface MentionCandidate {
   id: string;
   name: string;
   kind: 'all' | Member['kind'];
-  avatar: string;
+  avatarUri?: string;
+  avatarRing?: Member['avatarRing'];
   color: string;
 }
 
@@ -64,7 +65,6 @@ export function buildMentionCandidates(members: readonly Member[], locale: Local
     id: '__all__',
     name: MENTION_ALL_LABELS[locale],
     kind: 'all',
-    avatar: '📣',
     color: '#E05A4F',
   };
   return [
@@ -73,7 +73,8 @@ export function buildMentionCandidates(members: readonly Member[], locale: Local
       id: m.id,
       name: m.name,
       kind: m.kind,
-      avatar: m.avatar,
+      avatarUri: m.avatarUri,
+      avatarRing: m.avatarRing,
       color: m.color,
     })),
   ];

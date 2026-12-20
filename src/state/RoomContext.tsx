@@ -44,7 +44,7 @@ export type RoomAction =
   | {
       type: 'UPDATE_PROFILE';
       memberId: string;
-      patch: Partial<Pick<Member, 'name' | 'avatar' | 'color' | 'bio' | 'emotion'>>;
+      patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'bio' | 'emotion'>>;
     }
   | { type: 'SET_BACKGROUND'; patch: Partial<BackgroundSettings> }
   | { type: 'SET_TRANSLATE'; enabled: boolean }
@@ -263,7 +263,7 @@ export interface RoomContextValue {
   setEmotion: (memberId: string, emotion: EmotionId) => void;
   addMember: (member: Member) => boolean;
   removeMember: (memberId: string) => void;
-  updateProfile: (patch: Partial<Pick<Member, 'name' | 'avatar' | 'color' | 'bio' | 'emotion'>>) => void;
+  updateProfile: (patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'bio' | 'emotion'>>) => void;
   setBackground: (patch: Partial<BackgroundSettings>) => void;
   toggleTranslate: () => void;
   setTranslate: (enabled: boolean) => void;
@@ -312,7 +312,7 @@ export function RoomProvider({
   }, []);
 
   const updateProfile = useCallback(
-    (patch: Partial<Pick<Member, 'name' | 'avatar' | 'color' | 'bio' | 'emotion'>>) => {
+    (patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'bio' | 'emotion'>>) => {
       dispatch({ type: 'UPDATE_PROFILE', memberId: ME_ID, patch });
     },
     [],

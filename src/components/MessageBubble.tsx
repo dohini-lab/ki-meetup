@@ -9,7 +9,8 @@ import { useI18n } from '../i18n';
 import { useRoom } from '../state/RoomContext';
 import { colors, radii, roleColor } from '../theme';
 import { roleLabelKey } from './roleHelpers';
-import { AppButton, AvatarCircle, Badge } from './ui';
+import { Avatar } from './Avatar';
+import { AppButton, Badge } from './ui';
 
 function isKnownMention(token: string, members: readonly Member[]): boolean {
   const lower = token.toLowerCase();
@@ -73,11 +74,12 @@ export function MessageBubble({
 
   return (
     <View style={styles.row}>
-      <AvatarCircle
-        emoji={member?.avatar ?? '❔'}
-        color={member?.color ?? colors.muted}
+      <Avatar
+        uri={member?.avatarUri}
+        ring={member?.avatarRing}
         size={34}
         emotionFace={emotion?.face}
+        testID="message_avatar"
       />
       <View style={styles.content}>
         <View style={styles.metaRow}>

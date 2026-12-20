@@ -8,7 +8,8 @@ import { useI18n } from '../i18n';
 import { useRoom } from '../state/RoomContext';
 import { colors, radii, roleColor } from '../theme';
 import { roleLabelKey } from './roleHelpers';
-import { AvatarCircle, Badge } from './ui';
+import { Avatar } from './Avatar';
+import { Badge } from './ui';
 
 /**
  * 참여자 스트립 — 사람과 AI를 프로필/역할 배지로 구분
@@ -76,7 +77,15 @@ function MemberCard({
       accessibilityLabel={`${member.name} · ${t(roleLabelKey(member.kind))}`}
       style={[styles.card, isMe && styles.cardMe]}
     >
-      <AvatarCircle emoji={member.avatar} color={member.color} size={40} emotionFace={emotion?.face} />
+      <View testID={isMe ? 'participant_me_avatar' : undefined} style={styles.avatarPress}>
+        <Avatar
+          uri={member.avatarUri}
+          ring={member.avatarRing}
+          size={40}
+          emotionFace={emotion?.face}
+          testID={`participant_avatar_${member.id}`}
+        />
+      </View>
       <Text style={styles.name} numberOfLines={1}>
         {member.isOwner ? '👑 ' : ''}
         {member.name}
@@ -132,6 +141,9 @@ const styles = StyleSheet.create({
     borderColor: colors.tealSoft,
     borderWidth: 2,
     backgroundColor: colors.mintSoft,
+  },
+  avatarPress: {
+    borderRadius: 22,
   },
   name: {
     fontSize: 12,

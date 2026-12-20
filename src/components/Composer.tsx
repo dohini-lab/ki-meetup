@@ -23,7 +23,8 @@ import type { EmotionId } from '../domain/types';
 import { useI18n } from '../i18n';
 import { useRoom } from '../state/RoomContext';
 import { colors, radii, SYSTEM_FONT } from '../theme';
-import { AppButton, AvatarCircle } from './ui';
+import { Avatar } from './Avatar';
+import { AppButton } from './ui';
 
 export interface ComposerHandle {
   /** `@이름 `을 입력창 맨 앞에 넣고 포커스 (결과물 카드의 "수정 요청"에서 사용) */
@@ -187,7 +188,7 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
                 accessibilityLabel={`@${c.name}`}
                 style={styles.mentionChip}
               >
-                <AvatarCircle emoji={c.avatar} color={c.color} size={26} />
+                <Avatar uri={c.avatarUri} ring={c.avatarRing} size={26} showAddBadge={false} testID={`mention_avatar_${c.id}`} />
                 <Text style={styles.mentionChipText}>@{c.name}</Text>
               </Pressable>
             ))}

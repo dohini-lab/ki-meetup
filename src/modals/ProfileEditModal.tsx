@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 
+import { Avatar } from '../components/Avatar';
 import { ModalSheet } from '../components/ModalSheet';
-import { AppButton, AvatarCircle, SectionCard } from '../components/ui';
+import { AppButton, MutedText, SectionCard } from '../components/ui';
+import { AVATAR_CROP_ASPECT, AVATAR_RINGS, type AvatarRingId } from '../domain/avatar';
 import { EMOTIONS } from '../domain/emotions';
-import { AVATAR_PRESETS } from '../domain/mockData';
 import { validateNickname, type NicknameErrorCode } from '../domain/nickname';
 import type { EmotionId } from '../domain/types';
 import { useI18n, type TranslationKey } from '../i18n';
@@ -24,26 +26,35 @@ const ERROR_KEY: Record<NicknameErrorCode, TranslationKey> = {
 /**
  * 프로필 편집 (사람·AI 공통 스펙 중 내 프로필)
  *  - 닉네임 가중치 20포인트 검증기: 한글 2pt · 영문/숫자 1pt · 최소 2pt · 최대 20pt
- *  - 실시간 잔여 포인트 표시, 금칙어/허용 문자 검증
- *  - 아바타 프리셋 · 소개(0–60자) · 기본 감정
+ *  - 아바타: 갤러리에서 1:1 사진 고르기 / 기본 실루엣으로 복원 / 테두리 컬러 링 꾸미기
+ *  - 아바타 미리보기를 누르면 바로 갤러리 사진 선택이 열린다
+ *  - 고른 사진·링은 헤더·참여자 목록·말풍선 아바타에 즉시 반영되고, 취소하면 원래대로 돌아간다
  */
 export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const { me, updateProfile } = useRoom();
 
   const [nickname, setNickname] = useState(me.name);
-  const [avatar, setAvatar] = useState(me.avatar);
-  const [color, setColor] = useState(me.color);
+  const [avatarUri, setAvatarUri] = useState<string | undefined>(me.avatarUri);
+  const [avatarRing, setAvatarRing] = useState<AvatarRingId | undefined>(me.avatarRing);
   const [bio, setBio] = useState(me.bio);
   const [emotion, setEmotion] = useState<EmotionId | undefined>(me.emotion);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  /** 모달을 연 시점의 아바타 상태 — 취소 시 되돌린다 */
+  const originalAvatar = useRef<{ avatarUri?: string; avatarRing?: AvatarRingId }>({});
 
   useEffect(() => {
     if (visible) {
       setNickname(me.name);
-      setAvatar(me.avatar);
-      setColor(me.color);
+      setAvatarUri(me.avatarUri);
+      setAvatarRing(me.avatarRing);
       setBio(me.bio);
       setEmotion(me.emotion);
+      setPhotoError(null);
+      setNotice(null);
+      originalAvatar.current = { avatarUri: me.avatarUri, avatarRing: me.avatarRing };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
@@ -51,22 +62,73 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
   const validation = useMemo(() => validateNickname(nickname), [nickname]);
   const progress = Math.min(1, validation.points / validation.maxPoints);
 
-  const save = () => {
-    if (!validation.valid) return;
-    updateProfile({ name: nickname, avatar, color, bio: bio.slice(0, BIO_MAX), emotion });
+  /** 아바타 변경을 방 상태에 즉시 반영 (헤더·참여자·말풍선 실시간 갱신) */
+  const applyAvatar = (nextUri: string | undefined, nextRing: AvatarRingId | undefined) => {
+    setAvatarUri(nextUri);
+    setAvatarRing(nextRing);
+    updateProfile({ avatarUri: nextUri, avatarRing: nextRing });
+  };
+
+  const pickAvatarPhoto = async () => {
+    setPhotoError(null);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: AVATAR_CROP_ASPECT,
+        quality: 0.9,
+      });
+      if (!result.canceled && result.assets && result.assets[0]?.uri) {
+        applyAvatar(result.assets[0].uri, avatarRing);
+        setNotice(t('avatarPhotoSelected'));
+      }
+    } catch {
+      setPhotoError(t('avatarPhotoError'));
+    }
+  };
+
+  const restoreDefaultAvatar = () => {
+    setPhotoError(null);
+    applyAvatar(undefined, avatarRing);
+    setNotice(t('avatarRestored'));
+  };
+
+  const revertAvatar = () => {
+    const orig = originalAvatar.current;
+    if (avatarUri !== orig.avatarUri || avatarRing !== orig.avatarRing) {
+      updateProfile({ avatarUri: orig.avatarUri, avatarRing: orig.avatarRing });
+    }
+  };
+
+  const handleClose = () => {
+    revertAvatar();
     onClose();
   };
+
+  const save = () => {
+    if (!validation.valid) return;
+    updateProfile({
+      name: nickname,
+      avatarUri,
+      avatarRing,
+      bio: bio.slice(0, BIO_MAX),
+      emotion,
+    });
+    onClose();
+  };
+
+  const emotionFace = EMOTIONS.find((e) => e.id === emotion)?.face;
 
   return (
     <ModalSheet
       visible={visible}
       title={t('profileTitle')}
-      onClose={onClose}
+      onClose={handleClose}
       closeLabel={t('close')}
       testID="profile_modal"
       footer={
         <>
-          <AppButton label={t('cancel')} onPress={onClose} tone="ghost" style={{ flex: 1 }} />
+          <AppButton label={t('cancel')} onPress={handleClose} tone="ghost" style={{ flex: 1 }} />
           <AppButton
             label={t('save')}
             onPress={save}
@@ -80,12 +142,21 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
     >
       <SectionCard>
         <View style={styles.previewRow}>
-          <AvatarCircle
-            emoji={avatar}
-            color={color}
-            size={56}
-            emotionFace={EMOTIONS.find((e) => e.id === emotion)?.face}
-          />
+          <Pressable
+            testID="profile_avatar_preview"
+            onPress={pickAvatarPhoto}
+            accessibilityRole="button"
+            accessibilityLabel={t('avatarPick')}
+            style={({ pressed }) => [styles.previewAvatarPress, pressed && { opacity: 0.8 }]}
+          >
+            <Avatar
+              uri={avatarUri}
+              ring={avatarRing}
+              size={66}
+              emotionFace={emotionFace}
+              testID="profile_avatar"
+            />
+          </Pressable>
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={styles.previewName} numberOfLines={1}>
               {nickname || '—'}
@@ -96,7 +167,73 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
             <Text style={styles.previewMeta}>
               {t('roleHuman')} · {t('owner')}
             </Text>
+            <Text style={styles.previewHint} numberOfLines={2}>
+              {t('avatarTapHint')}
+            </Text>
           </View>
+        </View>
+      </SectionCard>
+
+      <SectionCard testID="avatar_decorate_card">
+        <Text style={styles.label}>🎨 {t('avatarDecorate')}</Text>
+        <View style={styles.buttonRow}>
+          <AppButton
+            small
+            tone="primary"
+            label={`🖼 ${t('avatarPick')}`}
+            onPress={pickAvatarPhoto}
+            testID="pick_avatar_photo"
+          />
+          <AppButton
+            small
+            tone="ghost"
+            label={`↩️ ${t('avatarRestore')}`}
+            onPress={restoreDefaultAvatar}
+            disabled={!avatarUri}
+            testID="restore_default_avatar"
+          />
+        </View>
+        {photoError ? <Text style={styles.errorText}>{photoError}</Text> : null}
+        {notice && !photoError ? <Text style={styles.noticeText}>{notice}</Text> : null}
+        <MutedText>{t('avatarPhotoHint')}</MutedText>
+
+        <Text style={styles.subLabel}>🎨 {t('avatarRingLabel')}</Text>
+        <View style={styles.ringGrid} accessibilityRole="radiogroup">
+          <Pressable
+            testID="avatar_ring_none"
+            onPress={() => applyAvatar(avatarUri, undefined)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: avatarRing === undefined }}
+            accessibilityLabel={`${t('avatarRingLabel')} ${t('avatarRingNone')}`}
+            style={[styles.ringChip, avatarRing === undefined && styles.ringChipActive]}
+          >
+            <Avatar uri={avatarUri} size={42} showAddBadge={false} testID="avatar_ring_preview_none" />
+            <Text style={styles.ringCaption} numberOfLines={1}>
+              {t('avatarRingNone')}
+            </Text>
+          </Pressable>
+          {AVATAR_RINGS.map((ring) => {
+            const active = avatarRing === ring.id;
+            return (
+              <Pressable
+                key={ring.id}
+                testID={`avatar_ring_${ring.id}`}
+                onPress={() => applyAvatar(avatarUri, ring.id)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`${t('avatarRingLabel')} ${ring.name}`}
+                style={[styles.ringChip, active && { borderColor: ring.color, backgroundColor: `${ring.color}1A` }]}
+              >
+                <Avatar
+                  uri={avatarUri}
+                  ring={ring.id}
+                  size={44}
+                  showAddBadge={false}
+                  testID={`avatar_ring_preview_${ring.id}`}
+                />
+              </Pressable>
+            );
+          })}
         </View>
       </SectionCard>
 
@@ -148,29 +285,6 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
       </SectionCard>
 
       <SectionCard>
-        <Text style={styles.label}>{t('avatarLabel')}</Text>
-        <View style={styles.avatarGrid}>
-          {AVATAR_PRESETS.map((p) => {
-            const active = p.emoji === avatar && p.color === color;
-            return (
-              <Pressable
-                key={`${p.emoji}-${p.color}`}
-                onPress={() => {
-                  setAvatar(p.emoji);
-                  setColor(p.color);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`avatar ${p.emoji}`}
-                style={[styles.avatarPick, active && { borderColor: p.color, backgroundColor: `${p.color}1A` }]}
-              >
-                <AvatarCircle emoji={p.emoji} color={p.color} size={38} />
-              </Pressable>
-            );
-          })}
-        </View>
-      </SectionCard>
-
-      <SectionCard>
         <View style={styles.rowBetween}>
           <Text style={styles.label}>{t('bioLabel')}</Text>
           <Text style={styles.counter}>{t('bioCounter', { n: bio.length })}</Text>
@@ -219,6 +333,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  previewAvatarPress: {
+    borderRadius: 40,
+  },
   previewName: {
     fontSize: 16,
     fontWeight: '800',
@@ -233,10 +350,20 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.teal,
   },
+  previewHint: {
+    fontSize: 10,
+    color: colors.muted,
+  },
   label: {
     fontSize: 13,
     fontWeight: '800',
     color: colors.text,
+  },
+  subLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.text,
+    marginTop: 2,
   },
   input: {
     borderRadius: radii.md,
@@ -299,16 +426,39 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.coral,
   },
-  avatarGrid: {
+  noticeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.teal,
+  },
+  buttonRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
   },
-  avatarPick: {
+  ringGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  ringChip: {
+    minWidth: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: 5,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 2,
     borderColor: 'transparent',
+    gap: 3,
+  },
+  ringChipActive: {
+    borderColor: colors.teal,
+    backgroundColor: colors.mintSoft,
+  },
+  ringCaption: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.muted,
   },
   rowBetween: {
     flexDirection: 'row',
