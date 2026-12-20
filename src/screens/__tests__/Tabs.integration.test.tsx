@@ -34,7 +34,7 @@ import { DICTIONARIES } from '../../i18n/locales';
 import { I18nProvider } from '../../i18n';
 import type { Locale } from '../../domain/types';
 import { initRoomState, RoomProvider, type RoomState } from '../../state/RoomContext';
-import { MainScreen } from '../MainScreen';
+import { MainScreen, resolveSwipeTab, SWIPE_DIRECTION_RATIO, SWIPE_MIN_DX } from '../MainScreen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -128,6 +128,25 @@ function selectedTab(): string | null {
     if (el.getAttribute('aria-selected') === 'true') return id;
   }
   return null;
+}
+
+/** 터치 이벤트(DOM TouchEvent 형태)를 만들어 반환한다 */
+function touchEvent(type: 'touchstart' | 'touchend', x: number, y: number): Event {
+  const ev = new Event(type, { bubbles: true, cancelable: true });
+  const point = { pageX: x, pageY: y, clientX: x, clientY: y, identifier: 1 };
+  Object.defineProperty(ev, 'touches', { value: type === 'touchend' ? [] : [point] });
+  Object.defineProperty(ev, 'changedTouches', { value: [point] });
+  return ev;
+}
+
+/** target 위에서 (x1,y1) → (x2,y2) 터치 스와이프를 일으킨다 */
+function swipe(target: HTMLElement, x1: number, y1: number, x2: number, y2: number): void {
+  act(() => {
+    target.dispatchEvent(touchEvent('touchstart', x1, y1));
+  });
+  act(() => {
+    target.dispatchEvent(touchEvent('touchend', x2, y2));
+  });
 }
 
 describe('2탭 분리 — 1번 🏠 Home / 2번 💬 Meetup', () => {
@@ -368,5 +387,116 @@ describe('2탭 분리 — 1번 🏠 Home / 2번 💬 Meetup', () => {
       container = null;
       document.body.innerHTML = '';
     }
+  });
+});
+
+describe('탭 스와이프 제스처 (손가락으로 밀어 탭 넘기기)', () => {
+  it('1번 Home에서 왼쪽으로 밀면 2번 Meetup, Meetup에서 오른쪽으로 밀면 Home으로 전환된다', async () => {
+    mount(freshState());
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+
+    // 홈 콘텐츠 위에서 왼쪽 스와이프 (dx = -120, dy = 12 → 뚜렷한 수평 이동)
+    swipe(mustTid('home_tab'), 220, 300, 100, 312);
+    await settle();
+    expect(selectedTab()).toBe('tab_chat');
+    expect(tid('chat_tab')).not.toBeNull();
+    expect(tid('artifact_window')).not.toBeNull();
+
+    // 채팅 메시지 리스트 위에서 오른쪽 스와이프 (dx = +110, dy = -8)
+    swipe(mustTid('chat_message_list'), 80, 400, 190, 392);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+    expect(tid('home_tab')).not.toBeNull();
+    expect(tid('broadcast_stage')).not.toBeNull();
+
+    // Meetup 탭에서 또 왼쪽으로 밀어도 그대로 Meetup
+    clickTid('tab_chat');
+    await settle();
+    swipe(mustTid('chat_message_list'), 220, 300, 100, 300);
+    await settle();
+    expect(selectedTab()).toBe('tab_chat');
+
+    // 홈 탭에서 오른쪽으로 밀어도 그대로 Home
+    clickTid('tab_home');
+    await settle();
+    swipe(mustTid('home_tab'), 100, 300, 220, 300);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+  });
+
+  it('세로 스크롤·작은 이동·사선 이동은 탭을 넘기지 않는다', async () => {
+    mount(freshState());
+    await settle();
+
+    // 세로 스크롤 (dx = -10, dy = 220)
+    swipe(mustTid('home_tab'), 200, 500, 190, 280);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+
+    // 임계값 미만 수평 이동 (|dx| = 56 → 통과 못 함, dx = -56·-55)
+    swipe(mustTid('home_tab'), 200, 300, 200 - SWIPE_MIN_DX, 300);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+
+    // 사선 이동: |dx| = 70 > 56 이지만 |dy| = 60 → 70 > 60 * 1.6 = 96 거짓
+    swipe(mustTid('home_tab'), 200, 300, 130, 360);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+
+    // 경계 바로 위: dx = -57, dy = 35 → 57 > 56 이고 57 > 35 * 1.6 = 56 → 전환
+    swipe(mustTid('home_tab'), 200, 300, 143, 335);
+    await settle();
+    expect(selectedTab()).toBe('tab_chat');
+  });
+
+  it('참여자 스트립(ParticipantStrip) 가로 스크롤 위에서 미는 터치는 탭을 넘기지 않는다', async () => {
+    mount(freshState());
+    await settle();
+
+    // 참여자 카드(내 아바타) 위에서 왼쪽으로 밀어도 Home 유지 (가로 스크롤 영역)
+    swipe(mustTid('participant_avatar_u_kiwi_default'), 320, 700, 140, 705);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+    expect(tid('home_tab')).not.toBeNull();
+
+    // 참여자 관리(+) 카드 위에서도 동일
+    swipe(mustTid('open_members'), 320, 700, 180, 700);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+
+    // 스트립을 벗어나 홈 콘텐츠 위에서 밀면 정상 전환된다 (가드가 남아 있지 않음)
+    swipe(mustTid('home_tab'), 320, 300, 180, 305);
+    await settle();
+    expect(selectedTab()).toBe('tab_chat');
+  });
+
+  it('채팅 입력창(Composer) 영역에서 시작한 가로 터치는 탭을 넘기지 않는다', async () => {
+    mount(freshState());
+    await settle();
+    clickTid('tab_chat');
+    await settle();
+
+    swipe(mustTid('composer_input'), 300, 800, 120, 802);
+    await settle();
+    expect(selectedTab()).toBe('tab_chat');
+
+    // 상단 IT 결과물 창 위에서는 가로 스와이프로 홈에 돌아올 수 있다
+    swipe(mustTid('artifact_window'), 120, 150, 300, 152);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+  });
+
+  it('resolveSwipeTab 판정: |dx| > 56 이고 |dx| > |dy| * 1.6 일 때만 왼쪽=Meetup · 오른쪽=Home', () => {
+    expect(SWIPE_MIN_DX).toBe(56);
+    expect(SWIPE_DIRECTION_RATIO).toBe(1.6);
+    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 - 57, y: 0 })).toBe('chat');
+    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 - 56, y: 0 })).toBeNull();
+    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 + 57, y: 0 })).toBe('home');
+    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 + 56, y: 0 })).toBeNull();
+    // |dx| = 100, |dy| = 62 → 100 > 99.2 통과
+    expect(resolveSwipeTab({ x: 300, y: 0 }, { x: 200, y: 62 })).toBe('chat');
+    // |dx| = 100, |dy| = 63 → 100 > 100.8 거짓
+    expect(resolveSwipeTab({ x: 300, y: 0 }, { x: 200, y: 63 })).toBeNull();
   });
 });

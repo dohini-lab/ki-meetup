@@ -108,3 +108,11 @@
 | 검증 | `npx tsc --noEmit` exit 0 · `npx vitest run` **15파일 133테스트 전부 통과** (신규 `Tabs.integration.test.tsx` 8건: 기본 Home 탭 노출/미노출, Meetup 전환 시 요소 분리, IT 결과물 창 상단 고정·DOM 순서·바로 실행·실행 횟수·접기/펼치기, 최신 결과물 우선, 결과물 없음 안내, 이동 버튼, 메시지 전송·탭 전환 후 유지, 4개 언어 탭 라벨 / 기존 스모크·통합 테스트는 2탭 구조에 맞게 갱신) · `CI=1 npx expo export --platform web --max-workers 1` 성공 (287 modules, `index-6bc2cce6e18b7e0563c5c6fdaebc06a1.js` 643KB) |
 | 번들 점검 | `tab_home`·`tab_chat`·`artifact_window_run`·`home_go_chat`·`tabHome:'🏠 Home'`·`tabChat:'💬 Meetup'` 포함, `SERVICE_ROLE_KEY`·`주말 미니앱 합방` 0건 |
 | 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결) |
+
+### 추가: 스와이프로 탭 넘기기 (2026-12-20 16:01 KST)
+| 항목 | 결과 |
+|---|---|
+| 제스처 | 탭 콘텐츠 래퍼(`tab_content`)의 `onTouchStart`/`onTouchEnd`/`onTouchCancel`로 터치 좌표 추적. `resolveSwipeTab` 판정: `|dx| > 56`(`SWIPE_MIN_DX`) **그리고** `|dx| > |dy| * 1.6`(`SWIPE_DIRECTION_RATIO`)일 때만 탭 전환 — 왼쪽으로 밀면 `Meetup`, 오른쪽으로 밀면 `Home` (이미 그 탭이면 유지) |
+| 충돌 방지 | `ParticipantStrip` 래퍼와 Composer 하단 도크(`chat_composer_dock`)의 `onTouchStart`가 `markHorizontalRegion`으로 현재 터치를 탭 스와이프에서 제외 → 참여자 가로 스크롤·감정 칩/답변 길이 가로 스크롤과 충돌 없음. 세로 스크롤·작은 이동·사선 이동은 비율/임계값에서 걸러 탭을 넘기지 않음 |
+| 검증 | `npx tsc --noEmit` exit 0 · `npx vitest run` **15파일 138테스트 전부 통과** (`Tabs.integration.test.tsx` 13건: 기존 8건 + 스와이프 5건 — 좌/우 전환·같은 방향 유지, 세로/임계값 미만/사선 미전환과 경계 통과, 참여자 스트립·입력창 가로 터치 제외 및 가드 해제, `resolveSwipeTab` 경계값) · `CI=1 npx expo export --platform web --max-workers 1` 성공 (287 modules, `index-35e043547e709ebde436292dcdcf130d.js` 644KB) |
+| 참고 | 브라우저 도구에는 실제 손가락 터치 제스처 주입이 없어 스와이프는 DOM 터치 이벤트 통합 테스트(happy-dom)로 검증했다. 실브라우저에서는 탭 클릭 전환·각 탭 내용을 확인했다 |

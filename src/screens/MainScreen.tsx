@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   View,
+  type GestureResponderEvent,
   type ScrollViewInstance,
 } from 'react-native';
 
@@ -37,6 +38,47 @@ import { colors, radii, SYSTEM_FONT } from '../theme';
 /** 메인 화면 탭: 1번 홈(배경·타이머·참여자) / 2번 채팅(IT 결과물 창 + 독립 채팅창) */
 export type MainTab = 'home' | 'chat';
 
+/** 탭 스와이프 최소 수평 이동(px) — 이보다 작으면 탭을 넘기지 않는다 */
+export const SWIPE_MIN_DX = 56;
+/** 탭 스와이프 방향 판정 비율 — |dx| > |dy| * 1.6 일 때만 뚜렷한 수평 이동으로 본다 */
+export const SWIPE_DIRECTION_RATIO = 1.6;
+
+type TouchLike = { pageX?: number; pageY?: number; clientX?: number; clientY?: number };
+
+/** 터치 이벤트(웹 TouchEvent · 네이티브 GestureResponderEvent)에서 첫 좌표를 읽는다 */
+export function readTouchPoint(event: GestureResponderEvent, preferChanged = false): { x: number; y: number } | null {
+  const native = event.nativeEvent as unknown as {
+    touches?: TouchLike[];
+    changedTouches?: TouchLike[];
+    pageX?: number;
+    pageY?: number;
+  };
+  const lists = preferChanged
+    ? [native.changedTouches, native.touches]
+    : [native.touches, native.changedTouches];
+  let touch: TouchLike | undefined;
+  for (const list of lists) {
+    if (list && list.length > 0) {
+      touch = list[0];
+      break;
+    }
+  }
+  if (!touch) {
+    if (native.pageX !== undefined && native.pageY !== undefined) return { x: native.pageX, y: native.pageY };
+    return null;
+  }
+  return { x: touch.pageX ?? touch.clientX ?? 0, y: touch.pageY ?? touch.clientY ?? 0 };
+}
+
+/** 수평 스와이프 판정: 왼쪽으로 밀면 'chat', 오른쪽으로 밀면 'home', 그 외에는 null */
+export function resolveSwipeTab(start: { x: number; y: number }, end: { x: number; y: number }): MainTab | null {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  if (Math.abs(dx) <= SWIPE_MIN_DX) return null;
+  if (Math.abs(dx) <= Math.abs(dy) * SWIPE_DIRECTION_RATIO) return null;
+  return dx < 0 ? 'chat' : 'home';
+}
+
 export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {}) {
   const { t, locale } = useI18n();
   const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle } = useRoom();
@@ -46,6 +88,8 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
 
   const [tab, setTab] = useState<MainTab>(initialTab);
   const [artifactCollapsed, setArtifactCollapsed] = useState(false);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const ignoreSwipeRef = useRef(false);
   const [inviteVisible, setInviteVisible] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(room.title);
@@ -78,6 +122,38 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
   const sharedArtifactFirstLine = sharedArtifact
     ? sharedArtifact.code.split('\n').find((line) => line.trim().length > 0) ?? ''
     : '';
+
+  /** 참여자 스트립·입력창처럼 자체 가로 스크롤/가로 스크롤 칩이 있는 영역의 터치는 탭 스와이프에서 제외 */
+  const markHorizontalRegion = useCallback(() => {
+    ignoreSwipeRef.current = true;
+  }, []);
+
+  const handleTouchStart = useCallback((e: GestureResponderEvent) => {
+    if (ignoreSwipeRef.current) {
+      ignoreSwipeRef.current = false;
+      swipeStartRef.current = null;
+      return;
+    }
+    swipeStartRef.current = readTouchPoint(e);
+  }, []);
+
+  const handleTouchEnd = useCallback((e: GestureResponderEvent) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start) {
+      ignoreSwipeRef.current = false;
+      return;
+    }
+    const end = readTouchPoint(e, true);
+    if (!end) return;
+    const next = resolveSwipeTab(start, end);
+    if (next) setTab(next);
+  }, []);
+
+  const handleTouchCancel = useCallback(() => {
+    swipeStartRef.current = null;
+    ignoreSwipeRef.current = false;
+  }, []);
 
   const openSandbox = useCallback((artifactId: string) => {
     setFileArtifactId(null);
@@ -197,6 +273,13 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
         </View>
       </View>
 
+      <View
+        style={styles.tabContent}
+        testID="tab_content"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
+      >
       {tab === 'home' ? (
         /* ───────────── 탭 1 : 홈 (방송 스테이지 · 타이머 · 방 제목 · 번역 · 참여자) ───────────── */
         <ScrollView
@@ -316,11 +399,13 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
               />
             </View>
 
-            {/* 참여자 (사람 + AI 프로필 구분) */}
-            <ParticipantStrip
-              onPressMe={() => setProfileVisible(true)}
-              onManage={() => setMembersVisible(true)}
-            />
+            {/* 참여자 (사람 + AI 프로필 구분) — 가로 스크롤 영역은 탭 스와이프에서 제외 */}
+            <View onTouchStart={markHorizontalRegion}>
+              <ParticipantStrip
+                onPressMe={() => setProfileVisible(true)}
+                onManage={() => setMembersVisible(true)}
+              />
+            </View>
 
             <Pressable
               testID="home_go_chat"
@@ -449,13 +534,14 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
           </ScrollView>
 
           {/* 독립 채팅창: 하단 입력창 고정 */}
-          <View style={styles.composerDock} testID="chat_composer_dock">
+          <View style={styles.composerDock} testID="chat_composer_dock" onTouchStart={markHorizontalRegion}>
             <View style={styles.column}>
               <Composer ref={composerRef} onViewPlans={() => setPricingVisible(true)} />
             </View>
           </View>
         </View>
       )}
+      </View>
 
       <InviteModal visible={inviteVisible} onClose={() => setInviteVisible(false)} />
       <ProfileEditModal visible={profileVisible} onClose={() => setProfileVisible(false)} />
@@ -764,6 +850,9 @@ const styles = StyleSheet.create({
     color: colors.muted,
     marginTop: 4,
     fontFamily: SYSTEM_FONT,
+  },
+  tabContent: {
+    flex: 1,
   },
   chatTab: {
     flex: 1,
