@@ -244,28 +244,28 @@ describe('DOM 통합 2 — 참여자 관리: 도구 AI는 대화 인원에 포�
     expect(tid('members_modal')).not.toBeNull();
     expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
     expect(bodyText()).toContain('2 / 2');
-    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
+    expect(bodyText()).toContain('사람 (2/2) · AI 게스트 (2/2)');
 
     // 3명째 AI 게스트: 차단 + 유료 안내 + 요금 안내 버튼
     clickTid('add_dialogue_ai_external_luna');
     await settle();
     expect(bodyText()).toContain(DICTIONARIES.ko.paywallAiLimitBody);
     expect(bodyText()).toContain(DICTIONARIES.ko.viewPlans);
-    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
+    expect(bodyText()).toContain('사람 (2/2) · AI 게스트 (2/2)');
     expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
 
     // 도구 AI 추가: AI 게스트 수는 2 그대로, 참여자만 증가 + 크레딧 표시
     clickTid('add_tool_tool_kling');
     await settle();
     expect(bodyText()).toContain('클링 님을 추가했어요');
-    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
+    expect(bodyText()).toContain('사람 (2/2) · AI 게스트 (2/2)');
     expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
     expect(bodyText()).toContain('5 크레딧/회');
 
     clickTid('add_tool_tool_higgsfield');
     await settle();
     expect(bodyText()).toContain('힉스필드 님을 추가했어요');
-    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
+    expect(bodyText()).toContain('사람 (2/2) · AI 게스트 (2/2)');
     expect(bodyText()).toContain('AI 게스트 2 / 2명 무료');
     expect(bodyText()).toContain('3 크레딧/회');
 
@@ -638,7 +638,11 @@ describe('DOM 통합 5 — 4개 언어 i18n 즉시 전환과 번역 토글', () 
       expect(mustTid('tab_home').textContent, locale).toBe(dict.tabHome);
       expect(mustTid('tab_chat').textContent, locale).toBe(dict.tabChat);
       expect(mustTid('participant_summary').textContent, locale).toBe(
-        dict.participantSummary.replace('{n}', '2').replace('{limit}', '2'),
+        dict.participantSummary
+          .replace('{human}', '2')
+          .replace('{humanLimit}', '2')
+          .replace('{n}', '2')
+          .replace('{limit}', '2'),
       );
       const myCard = mustTid('participant_me_avatar').closest('button');
       expect(myCard?.getAttribute('aria-label'), locale).toBe(`${dict.roleHost} · ${dict.roleHost}`);

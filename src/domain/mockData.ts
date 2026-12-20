@@ -309,6 +309,7 @@ export function createDemoState(
     aiInviteToken: 'ai_inv_9f3c2a71e8d4',
     aiInviteTokenRevoked: false,
     aiInviteTokenUses: 0,
+    plan: 'free',
     language: 'auto',
     translateEnabled: false,
     replyLength: DEFAULT_REPLY_LENGTH,

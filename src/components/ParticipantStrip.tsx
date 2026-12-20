@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getEmotion } from '../domain/emotions';
-import { getDialogueAiCapacity, getToolAiCreditCost } from '../domain/pricing';
+import { getParticipantSummary, getToolAiCreditCost } from '../domain/pricing';
 import type { Member } from '../domain/types';
 import { useI18n } from '../i18n';
 import { useRoom } from '../state/RoomContext';
@@ -24,14 +24,19 @@ export function ParticipantStrip({
   onManage: () => void;
 }) {
   const { t } = useI18n();
-  const { members, me } = useRoom();
-  const capacity = getDialogueAiCapacity(members);
+  const { members, me, room } = useRoom();
+  const summary = getParticipantSummary(members, room.plan ?? 'free');
 
   return (
     <View style={styles.wrap}>
       <View style={styles.headerRow}>
         <Text style={styles.title} testID="participant_summary">
-          {t('participantSummary', { n: capacity.current, limit: capacity.limit })}
+          {t('participantSummary', {
+            human: summary.human,
+            humanLimit: summary.humanLimit,
+            n: summary.dialogueAi,
+            limit: summary.dialogueAiLimit,
+          })}
         </Text>
         <Text style={styles.hint}>{t('aiAutoTurnNote')}</Text>
       </View>

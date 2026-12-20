@@ -4,14 +4,20 @@ import {
   canAddDialogueAI,
   canAddToolAI,
   countDialogueAIs,
+  countHumans,
   countToolAIs,
   FREE_DIALOGUE_AI_LIMIT,
+  FREE_HUMAN_LIMIT,
   FREE_TRIAL_HOURS,
   formatClockHMS,
   getDialogueAiCapacity,
+  getParticipantSummary,
   getRoomEntitlements,
+  getRoomLimits,
   getToolAiCreditCost,
   getTrialStatus,
+  PRO_DIALOGUE_AI_LIMIT,
+  PRO_HUMAN_LIMIT,
   toMs,
 } from '../pricing';
 import type { MemberRole } from '../types';
@@ -184,5 +190,43 @@ describe('대화 AI 2명(사람 1명 포함 총 3명) 무료 / 3명째 유료 ·
       makeMembers(['dialogue_ai', 'dialogue_ai']),
     );
     expect(entitlements.paywallReasons).toEqual(['expired', 'dialogue_ai_limit']);
+  });
+});
+
+describe('참여자 요약 한도 — 사람 (n/2) · AI 게스트 (n/2), Pro 10/6', () => {
+  it('무료 한도: 사람 2명 · AI 게스트 2명, Pro 한도: 사람 10명 · AI 게스트 6명', () => {
+    expect(FREE_HUMAN_LIMIT).toBe(2);
+    expect(FREE_DIALOGUE_AI_LIMIT).toBe(2);
+    expect(PRO_HUMAN_LIMIT).toBe(10);
+    expect(PRO_DIALOGUE_AI_LIMIT).toBe(6);
+    expect(getRoomLimits()).toEqual({ human: 2, dialogueAi: 2 });
+    expect(getRoomLimits('free')).toEqual({ human: 2, dialogueAi: 2 });
+    expect(getRoomLimits('pro')).toEqual({ human: 10, dialogueAi: 6 });
+  });
+
+  it('getParticipantSummary: 사람 수와 AI 게스트 수를 플랜 한도와 함께 센다 (도구 AI는 AI 게스트에 미포함)', () => {
+    const members = makeMembers(['human', 'dialogue_ai', 'dialogue_ai', 'tool_ai']);
+    expect(countHumans(members)).toBe(1);
+    expect(countDialogueAIs(members)).toBe(2);
+    expect(getParticipantSummary(members)).toEqual({
+      human: 1,
+      humanLimit: 2,
+      dialogueAi: 2,
+      dialogueAiLimit: 2,
+    });
+    expect(getParticipantSummary(members, 'pro')).toEqual({
+      human: 1,
+      humanLimit: 10,
+      dialogueAi: 2,
+      dialogueAiLimit: 6,
+    });
+  });
+
+  it('getDialogueAiCapacity 는 플랜 한도를 따른다 (무료 2명 / Pro 6명)', () => {
+    const two = makeMembers(['dialogue_ai', 'dialogue_ai']);
+    const free = getDialogueAiCapacity(two);
+    expect(free).toEqual({ current: 2, limit: 2, remainingSlots: 0, atLimit: true });
+    const pro = getDialogueAiCapacity(two, 'pro');
+    expect(pro).toEqual({ current: 2, limit: 6, remainingSlots: 4, atLimit: false });
   });
 });

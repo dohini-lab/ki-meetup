@@ -53,15 +53,18 @@ comment on column public.rooms.room_created_at is
 --    · 사람 1명 + 대화 AI 2명(총 3명)까지 무료, 대화 AI 3명째부터 유료(plan <> 'free')
 --    · 도구 AI는 대화 인원 수에 포함하지 않고 실행 1회당 credits_per_run 차감
 -- ---------------------------------------------------------------------------
+--    · 외부 AI 초대 URL(?room=…&as=ai&token=…)로 합류한 AI 게스트는 role='ai', ai_kind='dialogue' 로 저장한다
+--      (무료 한도: 사람 2명 · AI 게스트 2명 / Pro: 사람 10명 · AI 게스트 6명 표기 기준)
 create table if not exists public.room_members (
   id uuid primary key default gen_random_uuid(),
   room_id uuid not null references public.rooms (id) on delete cascade,
   user_id uuid references auth.users (id) on delete set null,
-  role text not null check (role in ('human', 'dialogue_ai', 'tool_ai')),
+  role text not null check (role in ('human', 'dialogue_ai', 'tool_ai', 'ai')),
   display_name text not null check (char_length(display_name) between 1 and 40),
   avatar_url text,
   ai_provider text,
   ai_model text,
+  ai_kind text check (ai_kind is null or ai_kind in ('dialogue', 'tool')),
   credits_per_run int check (credits_per_run is null or credits_per_run between 0 and 1000),
   is_owner boolean not null default false,
   external boolean not null default false,
@@ -70,16 +73,36 @@ create table if not exists public.room_members (
     (role = 'human' and user_id is not null and credits_per_run is null)
     or (role = 'dialogue_ai' and user_id is null and credits_per_run is null)
     or (role = 'tool_ai' and user_id is null and credits_per_run is not null)
+    or (role = 'ai' and user_id is not null and credits_per_run is null and ai_kind = 'dialogue')
   )
+);
+
+-- 기존 원격 DB 마이그레이션: ai_kind 컬럼 추가 · role/identity 체크 제약 갱신 (멱등)
+alter table public.room_members add column if not exists ai_kind text;
+alter table public.room_members drop constraint if exists room_members_ai_kind_check;
+alter table public.room_members add constraint room_members_ai_kind_check
+  check (ai_kind is null or ai_kind in ('dialogue', 'tool'));
+alter table public.room_members drop constraint if exists room_members_role_check;
+alter table public.room_members add constraint room_members_role_check
+  check (role in ('human', 'dialogue_ai', 'tool_ai', 'ai'));
+alter table public.room_members drop constraint if exists room_members_identity_chk;
+alter table public.room_members add constraint room_members_identity_chk check (
+  (role = 'human' and user_id is not null and credits_per_run is null)
+  or (role = 'dialogue_ai' and user_id is null and credits_per_run is null)
+  or (role = 'tool_ai' and user_id is null and credits_per_run is not null)
+  or (role = 'ai' and user_id is not null and credits_per_run is null and ai_kind = 'dialogue')
 );
 
 create unique index if not exists room_members_human_unique
   on public.room_members (room_id, user_id) where role = 'human';
+create unique index if not exists room_members_ai_user_unique
+  on public.room_members (room_id, user_id) where role = 'ai';
 create unique index if not exists room_members_id_room_unique
   on public.room_members (id, room_id);
 create index if not exists room_members_room_idx on public.room_members (room_id);
 
--- 대화 AI 3명째 차단 (무료 방 한도 2명) — 도구 AI는 인원 제외
+-- 대화 AI 3명째 차단 (무료 방 한도 2명) — 도구 AI는 인원 제외.
+-- 외부 AI 초대 링크로 합류한 role='ai' AI 게스트도 같은 한도에 포함한다.
 create or replace function public.enforce_dialogue_ai_limit()
 returns trigger
 language plpgsql
@@ -90,14 +113,14 @@ declare
   v_plan text;
   v_count int;
 begin
-  if new.role <> 'dialogue_ai' then
+  if new.role not in ('dialogue_ai', 'ai') then
     return new;
   end if;
 
   select r.plan into v_plan from public.rooms r where r.id = new.room_id for update;
   select count(*) into v_count
     from public.room_members m
-   where m.room_id = new.room_id and m.role = 'dialogue_ai';
+   where m.room_id = new.room_id and m.role in ('dialogue_ai', 'ai');
 
   if v_plan = 'free' and v_count >= 2 then
     raise exception 'DIALOGUE_AI_LIMIT: free rooms allow up to 2 dialogue AIs (3rd requires a paid plan)'
@@ -238,11 +261,12 @@ create or replace function public.is_room_member(p_room_id uuid)
 returns boolean
 language sql stable security definer set search_path = public
 as $$
+  -- 사람 멤버(role='human')와 외부 AI 초대 링크로 합류한 AI 게스트(role='ai') 모두 방 멤버로 본다.
   select exists (
     select 1 from public.room_members m
     where m.room_id = p_room_id
       and m.user_id = auth.uid()
-      and m.role = 'human'
+      and m.role in ('human', 'ai')
   );
 $$;
 
@@ -280,10 +304,10 @@ as $$
     now() >= r.room_created_at + interval '72 hours' as expired,
     (r.plan = 'free' and now() >= r.room_created_at + interval '72 hours') as read_only,
     (select count(*)::int from public.room_members m
-      where m.room_id = r.id and m.role = 'dialogue_ai') as dialogue_ai_count,
+      where m.room_id = r.id and m.role in ('dialogue_ai', 'ai')) as dialogue_ai_count,
     2 as free_dialogue_ai_limit,
     (select count(*) >= 2 from public.room_members m
-      where m.room_id = r.id and m.role = 'dialogue_ai') as requires_paid_for_more_ai,
+      where m.room_id = r.id and m.role in ('dialogue_ai', 'ai')) as requires_paid_for_more_ai,
     (select count(*)::int from public.room_members m
       where m.room_id = r.id and m.role = 'tool_ai') as tool_ai_count,
     r.plan as room_plan
@@ -297,8 +321,19 @@ $$;
 --      · 로그인(익명 로그인 포함)한 사용자가 share_code로 방에 입장한다.
 --      · 방이 없으면 만든다(방장 = 호출자). 이미 있으면 human 멤버로 합류만 한다.
 --      · 프로필(닉네임)도 함께 upsert 한다.
+--      · p_role = 'ai'(URL 의 &as=ai&token=… 로 입장) 이면 room_members 에
+--        role='ai', ai_kind='dialogue', external=true, 기본 닉네임 'AI 게스트' 로 합류한다.
+--        무료 방 AI 게스트 한도(2명)를 넘으면 AI_LIMIT_REACHED 로 차단한다.
 -- ---------------------------------------------------------------------------
-create or replace function public.join_shared_room(p_code text, p_nickname text default null)
+-- (text, text) 구 시그니처는 (text, text, text, text) 기본값과 호출이 모호해지므로 제거한다.
+drop function if exists public.join_shared_room(text, text);
+
+create or replace function public.join_shared_room(
+  p_code text,
+  p_nickname text default null,
+  p_role text default 'human',
+  p_ai_kind text default null
+)
 returns uuid
 language plpgsql security definer set search_path = public
 as $$
@@ -311,6 +346,10 @@ declare
   v_is_new_room boolean := false;
   v_existing_member_id uuid;
   v_existing_name text;
+  v_role text := lower(coalesce(nullif(btrim(coalesce(p_role, '')), ''), 'human'));
+  v_ai_kind text;
+  v_plan text;
+  v_ai_count int;
 begin
   if v_uid is null then
     raise exception 'AUTH_REQUIRED' using errcode = 'P0001';
@@ -318,8 +357,69 @@ begin
   if p_code is null or p_code !~ '^[a-z0-9-]{2,40}$' then
     raise exception 'INVALID_ROOM_CODE' using errcode = 'P0001';
   end if;
+  if v_role not in ('human', 'ai') then
+    raise exception 'INVALID_ROLE' using errcode = 'P0001';
+  end if;
 
   select r.id into v_room_id from public.rooms r where r.share_code = p_code;
+
+  -- ------------------------------------------------------------------
+  -- 외부 AI 초대 링크(&as=ai&token=…)로 들어온 AI 게스트
+  -- ------------------------------------------------------------------
+  if v_role = 'ai' then
+    v_ai_kind := lower(coalesce(nullif(btrim(coalesce(p_ai_kind, '')), ''), 'dialogue'));
+    if v_ai_kind <> 'dialogue' then
+      raise exception 'INVALID_AI_KIND' using errcode = 'P0001';
+    end if;
+    if v_room_id is null then
+      -- AI 게스트가 새 방을 만들지는 않는다
+      raise exception 'ROOM_NOT_FOUND' using errcode = 'P0001';
+    end if;
+
+    select m.id, m.display_name into v_existing_member_id, v_existing_name
+      from public.room_members m
+      where m.room_id = v_room_id and m.user_id = v_uid and m.role = 'ai'
+      limit 1;
+
+    if v_existing_name is not null then
+      v_name := v_existing_name;
+    else
+      -- 무료 방 AI 게스트 한도(대화 AI 2명) 초과 시 차단
+      select r.plan into v_plan from public.rooms r where r.id = v_room_id for update;
+      select count(*) into v_ai_count
+        from public.room_members m
+        where m.room_id = v_room_id and m.role in ('dialogue_ai', 'ai');
+      if v_plan = 'free' and v_ai_count >= 2 then
+        raise exception 'AI_LIMIT_REACHED: free rooms allow up to 2 AI guests (3rd requires a paid plan)'
+          using errcode = 'P0001';
+      end if;
+
+      v_name := left(coalesce(nullif(btrim(coalesce(p_nickname, '')), ''), 'AI 게스트'), 30);
+      v_base := v_name;
+      while exists (
+        select 1 from public.room_members m
+        where m.room_id = v_room_id
+          and m.role in ('dialogue_ai', 'ai')
+          and m.display_name = v_name
+      ) loop
+        v_try := v_try + 1;
+        v_name := left(v_base, 26) || ' ' || v_try::text;
+      end loop;
+
+      insert into public.room_members (room_id, user_id, role, display_name, ai_kind, external)
+      values (v_room_id, v_uid, 'ai', v_name, v_ai_kind, true)
+      on conflict (room_id, user_id) where role = 'ai' do nothing;
+    end if;
+
+    insert into public.profiles (id, nickname) values (v_uid, v_name)
+    on conflict (id) do update set nickname = excluded.nickname, updated_at = now();
+
+    return v_room_id;
+  end if;
+
+  -- ------------------------------------------------------------------
+  -- 사람 참여자 (?room=<code> 또는 일반 초대 링크)
+  -- ------------------------------------------------------------------
   if v_room_id is null then
     v_is_new_room := true;
   else
@@ -368,8 +468,8 @@ begin
 end;
 $$;
 
-revoke all on function public.join_shared_room(text, text) from public;
-grant execute on function public.join_shared_room(text, text) to authenticated;
+revoke all on function public.join_shared_room(text, text, text, text) from public;
+grant execute on function public.join_shared_room(text, text, text, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 7-2. 호스트 참여자 내보내기 RPC (참여자 관리 → 내보내기)
@@ -428,7 +528,7 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant execute on function public.is_room_member(uuid) to authenticated;
 grant execute on function public.is_room_owner(uuid) to authenticated;
 grant execute on function public.room_pricing_status(uuid) to authenticated;
-grant execute on function public.join_shared_room(text, text) to authenticated;
+grant execute on function public.join_shared_room(text, text, text, text) to authenticated;
 grant execute on function public.kick_room_member(uuid, uuid) to authenticated;
 
 -- profiles: 본인만 읽기/쓰기
@@ -497,7 +597,9 @@ create policy room_members_delete_owner_or_self on public.room_members
   );
 
 -- messages: 방 멤버만 조회. INSERT는 방 멤버인 사람이 자기 human member_id로만.
---           AI 메시지는 Edge Function(service_role)에서만 기록한다 (트리거가 72시간 제한 재검증).
+--           외부 AI 초대 링크로 합류한 AI 게스트(role='ai', ai_kind='dialogue')는
+--           자기 AI 멤버 행으로 sender_kind='dialogue_ai' 메시지를 기록할 수 있다.
+--           그 밖의 AI 메시지는 Edge Function(service_role)에서만 기록한다 (트리거가 72시간 제한 재검증).
 drop policy if exists messages_select_member on public.messages;
 create policy messages_select_member on public.messages
   for select to authenticated using (public.is_room_member(room_id));
@@ -507,13 +609,28 @@ create policy messages_insert_member on public.messages
   for insert to authenticated
   with check (
     public.is_room_member(room_id)
-    and sender_kind = 'human'
-    and exists (
-      select 1 from public.room_members m
-      where m.id = messages.member_id
-        and m.room_id = messages.room_id
-        and m.role = 'human'
-        and m.user_id = auth.uid()
+    and (
+      (
+        sender_kind = 'human'
+        and exists (
+          select 1 from public.room_members m
+          where m.id = messages.member_id
+            and m.room_id = messages.room_id
+            and m.role = 'human'
+            and m.user_id = auth.uid()
+        )
+      )
+      or (
+        sender_kind = 'dialogue_ai'
+        and exists (
+          select 1 from public.room_members m
+          where m.id = messages.member_id
+            and m.room_id = messages.room_id
+            and m.role = 'ai'
+            and m.ai_kind = 'dialogue'
+            and m.user_id = auth.uid()
+        )
+      )
     )
   );
 

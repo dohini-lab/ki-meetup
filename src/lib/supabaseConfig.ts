@@ -67,3 +67,32 @@ export function resolveLiveRoomCode(search: string | undefined): string {
 export function isDemoModeRequested(search: string | undefined): boolean {
   return parseSearch(search).get('demo') === '1';
 }
+
+// ---------------------------------------------------------------------------
+// 외부 AI 초대 링크 (?room=<code>&as=ai&token=<token>)
+// ---------------------------------------------------------------------------
+
+/** 외부 AI 초대 토큰 형식 — 예: ai_inv_9f3c2a71e8d4 (영문·숫자·_·-, 8~128자) */
+export const AI_INVITE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
+
+export interface AiInviteParams {
+  /** URL 이 외부 AI로 입장해야 하는지 (as=ai + 유효한 token) */
+  isAi: boolean;
+  /** 유효한 토큰, 아니면 null */
+  token: string | null;
+}
+
+/**
+ * URL 쿼리에서 외부 AI 초대 여부를 판단한다.
+ *  - `as=ai` 이고 `token` 이 있으며, 폐기(`revoked`)가 아니고 토큰 형식(`AI_INVITE_TOKEN_PATTERN`)이 맞을 때만 AI 게스트로 입장한다.
+ *  - 그 외에는 일반 사람 참여자(?room=)로 동작한다.
+ */
+export function resolveAiInvite(search: string | undefined): AiInviteParams {
+  const params = parseSearch(search);
+  const as = (params.get('as') ?? '').trim().toLowerCase();
+  if (as !== 'ai') return { isAi: false, token: null };
+  const token = (params.get('token') ?? '').trim();
+  if (!token || token.toLowerCase() === 'revoked') return { isAi: false, token: null };
+  if (!AI_INVITE_TOKEN_PATTERN.test(token)) return { isAi: false, token: null };
+  return { isAi: true, token };
+}

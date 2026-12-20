@@ -79,12 +79,39 @@ describe('4개 언어 i18n (ko · en · ja · es)', () => {
     expect(defaultNicknameFor('en')).toBe('Guest');
     expect(defaultNicknameFor('ja')).toBe('参加者');
     expect(defaultNicknameFor('es')).toBe('Invitado');
-    expect(ko.participantSummary.replace('{n}', '0').replace('{limit}', '2')).toBe(
-      '참여자 (사람) · AI 게스트 (0/2)',
-    );
-    expect(DICTIONARIES.en.participantSummary.replace('{n}', '0').replace('{limit}', '2')).toBe(
-      'Participants (Human) · AI Guests (0/2)',
-    );
+    expect(
+      ko.participantSummary
+        .replace('{human}', '1')
+        .replace('{humanLimit}', '2')
+        .replace('{n}', '0')
+        .replace('{limit}', '2'),
+    ).toBe('사람 (1/2) · AI 게스트 (0/2)');
+    expect(
+      DICTIONARIES.en.participantSummary
+        .replace('{human}', '1')
+        .replace('{humanLimit}', '2')
+        .replace('{n}', '0')
+        .replace('{limit}', '2'),
+    ).toBe('People (1/2) · AI Guests (0/2)');
+    expect(
+      DICTIONARIES.ja.participantSummary
+        .replace('{human}', '1')
+        .replace('{humanLimit}', '2')
+        .replace('{n}', '0')
+        .replace('{limit}', '2'),
+    ).toBe('人 (1/2) · AIゲスト (0/2)');
+    expect(
+      DICTIONARIES.es.participantSummary
+        .replace('{human}', '1')
+        .replace('{humanLimit}', '2')
+        .replace('{n}', '0')
+        .replace('{limit}', '2'),
+    ).toBe('Personas (1/2) · IA invitadas (0/2)');
+    // 당겨서 새로고침 인디케이터 문구 (4개 언어)
+    expect(ko.pullToRefresh).toBe('↻ 새로고침…');
+    expect(DICTIONARIES.en.pullToRefresh).toBe('↻ Refreshing…');
+    expect(DICTIONARIES.ja.pullToRefresh).toBe('↻ 更新中…');
+    expect(DICTIONARIES.es.pullToRefresh).toBe('↻ Recargando…');
   });
 
   it('기본 닉네임만 언어 전환 시 바뀌고, 직접 수정한 닉네임은 유지한다', () => {

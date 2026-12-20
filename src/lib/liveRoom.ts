@@ -28,11 +28,13 @@ export interface LiveMemberRow {
   id: string;
   room_id: string;
   user_id: string | null;
-  role: MemberRole;
+  role: MemberRole | 'ai';
   display_name: string;
   avatar_url?: string | null;
   ai_provider?: string | null;
   ai_model?: string | null;
+  /** role='ai' 일 때 'dialogue' = 대화 AI 게스트 (외부 AI 초대 링크로 합류) */
+  ai_kind?: string | null;
   credits_per_run?: number | null;
   is_owner?: boolean | null;
   external?: boolean | null;
@@ -71,19 +73,25 @@ function hashString(value: string): number {
 }
 
 export function memberColorFor(row: Pick<LiveMemberRow, 'id' | 'role'>): string {
-  if (row.role === 'dialogue_ai') return DIALOGUE_AI_COLORS[hashString(row.id) % DIALOGUE_AI_COLORS.length]!;
+  if (row.role === 'ai' || row.role === 'dialogue_ai') return DIALOGUE_AI_COLORS[hashString(row.id) % DIALOGUE_AI_COLORS.length]!;
   if (row.role === 'tool_ai') return TOOL_AI_COLORS[hashString(row.id) % TOOL_AI_COLORS.length]!;
   return HUMAN_COLORS[hashString(row.id) % HUMAN_COLORS.length]!;
 }
 
+/**
+ * DB row → 앱 도메인 Member
+ *  - 외부 AI 초대 링크로 합류한 AI 게스트는 DB에 role='ai', ai_kind='dialogue' 로 저장되며,
+ *    앱 도메인에서는 대화 AI 게스트(kind='dialogue_ai')로 표현한다.
+ */
 export function mapLiveMember(row: LiveMemberRow): Member {
+  const kind: MemberRole = row.role === 'ai' ? 'dialogue_ai' : row.role;
   const member: Member = {
     id: row.id,
-    kind: row.role,
+    kind,
     name: row.display_name,
     color: memberColorFor(row),
     isOwner: Boolean(row.is_owner),
-    external: Boolean(row.external),
+    external: row.role === 'ai' ? true : Boolean(row.external),
   };
   if (row.avatar_url) member.avatarUri = row.avatar_url;
   if (row.role === 'tool_ai' && typeof row.credits_per_run === 'number') {
@@ -148,6 +156,7 @@ export function mapLiveRoom(
     aiInviteToken: fallback.aiInviteToken,
     aiInviteTokenRevoked: fallback.aiInviteTokenRevoked,
     aiInviteTokenUses: fallback.aiInviteTokenUses,
+    plan: row.plan === 'pro' ? 'pro' : 'free',
     language: parseLanguage(row.room_language),
     translateEnabled: Boolean(row.translate_enabled),
     replyLength,
@@ -179,6 +188,8 @@ export interface LiveCallbacks {
   onMembers: (rows: LiveMemberRow[]) => void;
   onRoom: (row: LiveRoomRow) => void;
   onStatus: (status: LiveStatus) => void;
+  /** 입장 RPC 가 거부했을 때의 오류 코드 (예: 'AI_LIMIT_REACHED' = 무료 방 AI 게스트 2명 초과) */
+  onJoinError?: (code: string) => void;
 }
 
 export interface LiveSendInput {
@@ -261,9 +272,12 @@ export async function connectLiveRoom(opts: {
   anonKey: string;
   code: string;
   nickname: string;
+  /** URL 에 as=ai&token=… 가 있으면 AI 게스트(role='ai', ai_kind='dialogue')로 합류한다 */
+  aiInvite?: { isAi: boolean; token: string | null } | null;
   callbacks: LiveCallbacks;
 }): Promise<LiveRoomConnection | null> {
   const { url, anonKey, code, nickname, callbacks } = opts;
+  const isAiGuest = Boolean(opts.aiInvite?.isAi);
   callbacks.onStatus('connecting');
 
   // 동적 import: 로컬 데모/테스트 환경에서는 supabase-js를 로드하지 않는다.
@@ -286,14 +300,25 @@ export async function connectLiveRoom(opts: {
   const meUserId = session.user.id;
 
   // 2) 공유 방 입장 (없으면 생성). display_name 충돌 시 서버가 번호를 붙인다.
+  //    외부 AI 초대 링크(&as=ai&token=…)면 p_role='ai', p_ai_kind='dialogue' 로 AI 게스트로 합류한다.
   const joinNickname = resolveJoinNickname(nickname);
-  const rpcBuilder = client.rpc('join_shared_room', { p_code: code, p_nickname: joinNickname });
+  const rpcBuilder = client.rpc('join_shared_room', {
+    p_code: code,
+    p_nickname: joinNickname,
+    p_role: isAiGuest ? 'ai' : 'human',
+    p_ai_kind: isAiGuest ? 'dialogue' : null,
+  });
   const rpc = await withTimeout(
     Promise.resolve(rpcBuilder) as unknown as Promise<JoinSharedRoomRpcResult>,
     CONNECT_TIMEOUT_MS,
     'join_shared_room',
   );
   if (rpc.error || typeof rpc.data !== 'string') {
+    const message = rpc.error?.message ?? '';
+    const known = ['AI_LIMIT_REACHED', 'ROOM_NOT_FOUND', 'INVALID_ROLE', 'INVALID_AI_KIND'] as const;
+    const codeHit = known.find((c) => message.includes(c));
+    if (codeHit) callbacks.onJoinError?.(codeHit);
+    else if (message) callbacks.onJoinError?.(message);
     callbacks.onStatus('disconnected');
     return null;
   }
@@ -319,12 +344,18 @@ export async function connectLiveRoom(opts: {
     return null;
   }
   const members = (membersRes.data ?? []) as LiveMemberRow[];
-  const meRow = members.find((m) => m.user_id === meUserId && m.role === 'human');
+  // 내 멤버 행 — 사람은 role='human', 외부 AI 초대 링크로 들어온 AI 게스트는 role='ai'.
+  const meRow =
+    members.find((m) => m.user_id === meUserId && m.role === 'human') ??
+    (isAiGuest ? members.find((m) => m.user_id === meUserId && m.role === 'ai') : undefined);
   if (!meRow) {
     callbacks.onStatus('disconnected');
     return null;
   }
   const meMemberId = meRow.id;
+  const meIsAiGuest = meRow.role === 'ai';
+  // AI 게스트의 메시지는 대화 AI 메시지(sender_kind='dialogue_ai')로 기록한다.
+  const meSenderKind: MemberRole = meIsAiGuest ? 'dialogue_ai' : 'human';
 
   // 4) Realtime 인증 → 구독 (setAuth를 구독 전에 호출해야 RLS가 적용된 변경이 들어온다)
   try {
@@ -410,7 +441,7 @@ export async function connectLiveRoom(opts: {
           .insert({
             room_id: roomId,
             member_id: meMemberId,
-            sender_kind: 'human',
+            sender_kind: meSenderKind,
             body: input.body.slice(0, 4000),
             original_lang: input.locale,
             emotion: input.emotion ?? null,

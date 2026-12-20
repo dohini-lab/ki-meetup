@@ -34,7 +34,15 @@ import { DICTIONARIES } from '../../i18n/locales';
 import { I18nProvider } from '../../i18n';
 import type { Locale } from '../../domain/types';
 import { initRoomState, RoomProvider, type RoomState } from '../../state/RoomContext';
-import { MainScreen, resolveSwipeTab, SWIPE_DIRECTION_RATIO, SWIPE_MIN_DX } from '../MainScreen';
+import {
+  MainScreen,
+  PULL_REFRESH_DIRECTION_RATIO,
+  PULL_REFRESH_MIN_DY,
+  resolvePullToRefresh,
+  resolveSwipeTab,
+  SWIPE_DIRECTION_RATIO,
+  SWIPE_MIN_DX,
+} from '../MainScreen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -178,7 +186,7 @@ describe('2탭 분리 — 1번 🏠 Home / 2번 💬 Meetup', () => {
     expect(tid('room_title_edit')?.textContent).toContain('✏️');
     expect(tid('open_invite')).not.toBeNull();
     expect(tid('translate_switch_main')).not.toBeNull();
-    expect(bodyText()).toContain('참여자 (사람) · AI 게스트 (2/2)');
+    expect(bodyText()).toContain('사람 (2/2) · AI 게스트 (2/2)');
     expect(tid('participant_avatar_u_kiwi_default')).not.toBeNull();
 
     // 홈 탭에는 채팅 말풍선·입력창·IT 결과물 창이 렌더되지 않는다
@@ -208,7 +216,7 @@ describe('2탭 분리 — 1번 🏠 Home / 2번 💬 Meetup', () => {
     expect(tid('open_background_edit')).toBeNull();
     expect(bodyText()).not.toContain(DICTIONARIES.ko.timerLabel);
     expect(bodyText()).not.toContain(DICTIONARIES.ko.bgEdit);
-    expect(bodyText()).not.toContain('참여자 (사람) · AI 게스트 (2/2)');
+    expect(bodyText()).not.toContain('사람 (2/2) · AI 게스트 (2/2)');
     expect(tid('participant_avatar_u_kiwi')).toBeNull();
     expect(tid('translate_switch_main')).toBeNull();
 
@@ -519,5 +527,65 @@ describe('탭 스와이프 제스처 (손가락으로 밀어 탭 넘기기)', ()
     swipe(mustTid('tab_content'), 200, 300, 244, 340);
     await settle();
     expect(selectedTab()).toBe('tab_chat');
+  });
+});
+
+describe('당겨서 새로고침 (Pull-to-Refresh, 홈 맨 위에서 아래로 당기기)', () => {
+  it('resolvePullToRefresh: scrollY <= 0 이고 dy > 70 && dy > |dx| * 1.5 일 때만 새로고침', () => {
+    expect(PULL_REFRESH_MIN_DY).toBe(70);
+    expect(PULL_REFRESH_DIRECTION_RATIO).toBe(1.5);
+    // 맨 위에서 아래로 120px 당김 → 새로고침
+    expect(resolvePullToRefresh({ x: 200, y: 100 }, { x: 200, y: 220 }, 0)).toBe(true);
+    expect(resolvePullToRefresh({ x: 200, y: 100 }, { x: 210, y: 220 }, 0)).toBe(true);
+    // 임계값 경계: dy = 70 은 부족, 71 은 통과
+    expect(resolvePullToRefresh({ x: 200, y: 100 }, { x: 200, y: 170 }, 0)).toBe(false);
+    expect(resolvePullToRefresh({ x: 200, y: 100 }, { x: 200, y: 171 }, 0)).toBe(true);
+    // 스크롤이 내려져 있으면(scrollY > 0) 당겨도 새로고침하지 않는다
+    expect(resolvePullToRefresh({ x: 200, y: 100 }, { x: 200, y: 260 }, 30)).toBe(false);
+    // 위로 미는 스크롤은 새로고침이 아니다
+    expect(resolvePullToRefresh({ x: 200, y: 400 }, { x: 200, y: 220 }, 0)).toBe(false);
+    // 가로 이동이 크면(dy <= |dx| * 1.5) 좌우 탭 스와이프에 양보한다
+    expect(resolvePullToRefresh({ x: 200, y: 100 }, { x: 100, y: 200 }, 0)).toBe(false);
+    expect(resolvePullToRefresh({ x: 200, y: 100 }, { x: 140, y: 180 }, 0)).toBe(false);
+    // 경계 바로 위: dx = 60, dy = 91 → 91 > 90 통과
+    expect(resolvePullToRefresh({ x: 200, y: 100 }, { x: 140, y: 191 }, 0)).toBe(true);
+  });
+
+  it('홈 맨 위에서 아래로 당기면 ↻ 새로고침… 인디케이터가 뜨고 탭은 바뀌지 않는다', async () => {
+    mount(freshState());
+    await settle();
+    expect(tid('pull_refresh_indicator')).toBeNull();
+
+    // 홈 맨 위(scrollTop=0)에서 아래로 120px 당김
+    swipe(mustTid('home_tab'), 200, 120, 210, 240);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+    expect(tid('pull_refresh_indicator')).not.toBeNull();
+    expect(mustTid('pull_refresh_indicator').textContent).toBe(DICTIONARIES.ko.pullToRefresh);
+    expect(bodyText()).toContain('↻ 새로고침…');
+    // 타이머(450ms)가 새로고침을 실행하기 전에 언마운트해 정리한다
+    act(() => root!.unmount());
+    root = null;
+  });
+
+  it('Meetup 탭이거나 스크롤이 내려가 있으면 당겨도 새로고침 인디케이터가 뜨지 않는다', async () => {
+    mount(freshState());
+    await settle();
+
+    // 홈 스크롤이 내려져 있으면(scrollTop > 0) 당겨도 새로고침 아님
+    const homeTab = mustTid('home_tab');
+    homeTab.scrollTop = 40;
+    swipe(homeTab, 200, 120, 200, 260);
+    await settle();
+    expect(tid('pull_refresh_indicator')).toBeNull();
+    homeTab.scrollTop = 0;
+
+    // Meetup 탭에서 같은 세로 당김을 해도 새로고침하지 않음
+    clickTid('tab_chat');
+    await settle();
+    swipe(mustTid('chat_message_list'), 200, 120, 200, 260);
+    await settle();
+    expect(selectedTab()).toBe('tab_chat');
+    expect(tid('pull_refresh_indicator')).toBeNull();
   });
 });

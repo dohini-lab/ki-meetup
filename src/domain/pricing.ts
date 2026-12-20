@@ -13,8 +13,15 @@ export const FREE_TRIAL_HOURS = 72;
 export const FREE_TRIAL_MS = FREE_TRIAL_HOURS * 3600 * 1000;
 /** 무료 체험에 포함되는 대화 AI 수 — 사람 1명 + 대화 AI 2명 = 총 3명 */
 export const FREE_DIALOGUE_AI_LIMIT = 2;
+/** 무료 플랜 표기 한도 — 사람 2명 · AI 게스트 2명 */
+export const FREE_HUMAN_LIMIT = 2;
+/** Pro 플랜 표기 한도 — 사람 10명 · AI 게스트 6명 */
+export const PRO_HUMAN_LIMIT = 10;
+export const PRO_DIALOGUE_AI_LIMIT = 6;
 export const WARN_24H_MS = 24 * 3600 * 1000;
 export const WARN_1H_MS = 3600 * 1000;
+
+export type RoomPlan = 'free' | 'pro';
 
 export type TrialPhase = 'active' | 'warning_24h' | 'warning_1h' | 'expired';
 
@@ -106,6 +113,38 @@ export function countDialogueAIs(members: readonly MemberKind[]): number {
   return members.filter((m) => memberKind(m) === 'dialogue_ai').length;
 }
 
+export function countHumans(members: readonly MemberKind[]): number {
+  return members.filter((m) => memberKind(m) === 'human').length;
+}
+
+/** 플랜별 한도 — 무료: 사람 2명 · AI 게스트 2명 / Pro: 사람 10명 · AI 게스트 6명 */
+export function getRoomLimits(plan: RoomPlan = 'free'): { human: number; dialogueAi: number } {
+  return plan === 'pro'
+    ? { human: PRO_HUMAN_LIMIT, dialogueAi: PRO_DIALOGUE_AI_LIMIT }
+    : { human: FREE_HUMAN_LIMIT, dialogueAi: FREE_DIALOGUE_AI_LIMIT };
+}
+
+export interface ParticipantSummaryCounts {
+  human: number;
+  humanLimit: number;
+  dialogueAi: number;
+  dialogueAiLimit: number;
+}
+
+/** Home·멤버 관리의 `사람 (n/2) · AI 게스트 (n/2)` 참여자 요약 카운트 */
+export function getParticipantSummary(
+  members: readonly MemberKind[],
+  plan: RoomPlan = 'free',
+): ParticipantSummaryCounts {
+  const limits = getRoomLimits(plan);
+  return {
+    human: countHumans(members),
+    humanLimit: limits.human,
+    dialogueAi: countDialogueAIs(members),
+    dialogueAiLimit: limits.dialogueAi,
+  };
+}
+
 export function countToolAIs(members: readonly MemberKind[]): number {
   return members.filter((m) => memberKind(m) === 'tool_ai').length;
 }
@@ -117,13 +156,14 @@ export interface DialogueAiCapacity {
   atLimit: boolean;
 }
 
-export function getDialogueAiCapacity(members: readonly MemberKind[]): DialogueAiCapacity {
+export function getDialogueAiCapacity(members: readonly MemberKind[], plan: RoomPlan = 'free'): DialogueAiCapacity {
   const current = countDialogueAIs(members);
+  const limit = getRoomLimits(plan).dialogueAi;
   return {
     current,
-    limit: FREE_DIALOGUE_AI_LIMIT,
-    remainingSlots: Math.max(0, FREE_DIALOGUE_AI_LIMIT - current),
-    atLimit: current >= FREE_DIALOGUE_AI_LIMIT,
+    limit,
+    remainingSlots: Math.max(0, limit - current),
+    atLimit: current >= limit,
   };
 }
 

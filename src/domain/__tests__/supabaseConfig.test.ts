@@ -62,9 +62,13 @@ describe('Supabase 보안 분리 구조', () => {
     }
     expect(sql).toContain('room_created_at');
     expect(sql).toContain("interval '72 hours'");
-    expect(sql).toContain("check (role in ('human', 'dialogue_ai', 'tool_ai'))");
+    expect(sql).toContain("check (role in ('human', 'dialogue_ai', 'tool_ai', 'ai'))");
+    expect(sql).toContain('ai_kind');
     expect(sql).toContain('DIALOGUE_AI_LIMIT');
+    expect(sql).toContain('AI_LIMIT_REACHED');
     expect(sql).toContain('v_count >= 2');
+    expect(sql).toContain("p_role text default 'human'");
+    expect(sql).toContain('p_ai_kind text default null');
     expect(sql).toContain('2 as free_dialogue_ai_limit');
     expect(sql).toContain('count(*) >= 2 from public.room_members m');
     expect(sql).toContain('revoke all on all tables in schema public from anon;');

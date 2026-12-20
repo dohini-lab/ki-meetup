@@ -82,6 +82,31 @@ export function resolveSwipeTab(start: { x: number; y: number }, end: { x: numbe
   return dx < 0 ? 'chat' : 'home';
 }
 
+/** 당겨서 새로고침 최소 세로 이동(px) — 홈 맨 위(scrollY <= 0)에서 이만큼 아래로 당기면 새로고침 */
+export const PULL_REFRESH_MIN_DY = 70;
+/** 당겨서 새로고침 방향 판정 — 세로 이동이 가로 이동의 1.5배를 넘어야 한다 (좌우 탭 스와이프와 충돌 방지) */
+export const PULL_REFRESH_DIRECTION_RATIO = 1.5;
+/** `↻ 새로고침…` 인디케이터를 보여 준 뒤 페이지를 새로고침하기까지의 시간(ms) */
+export const PULL_REFRESH_DELAY_MS = 450;
+
+/**
+ * 당겨서 새로고침(Pull-to-Refresh) 판정
+ *  - 스크롤이 맨 위(scrollY <= 0)이고, 아래로 70px 초과 && 세로 이동 > |가로 이동| * 1.5 일 때만 true.
+ *  - 좌우 탭 스와이프(resolveSwipeTab)와는 방향 조건이 서로 배타적이다.
+ */
+export function resolvePullToRefresh(
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  scrollY: number,
+): boolean {
+  if (scrollY > 0) return false;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  if (dy <= PULL_REFRESH_MIN_DY) return false;
+  if (dy <= Math.abs(dx) * PULL_REFRESH_DIRECTION_RATIO) return false;
+  return true;
+}
+
 /** 웹·PWA(홈 화면 추가)에서 헤더의 ↻ 버튼으로 페이지를 새로고침한다 (라이브 방 재조회) */
 export function reloadPage(): void {
   try {
@@ -170,6 +195,28 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   /** 웹(iOS 사파리 포함)에서는 tab_content DOM 노드에 직접 터치 리스너를 붙인다 */
   const tabContentRef = useRef<ViewInstance>(null);
   const scrollTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  /** 당겨서 새로고침 인디케이터 표시 상태 */
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const pullTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  /** 홈 맨 위에서 아래로 당기면 `↻ 새로고침…` 인디케이터를 잠시 띄우고 페이지를 새로고침한다 */
+  const triggerPullRefresh = useCallback(() => {
+    pullTimersRef.current.forEach((id) => clearTimeout(id));
+    setPullRefreshing(true);
+    pullTimersRef.current = [
+      setTimeout(reloadPage, PULL_REFRESH_DELAY_MS),
+      setTimeout(() => setPullRefreshing(false), PULL_REFRESH_DELAY_MS + 1200),
+    ];
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      pullTimersRef.current.forEach((id) => clearTimeout(id));
+      pullTimersRef.current = [];
+    };
+  }, []);
 
   const scrollChatToEnd = useCallback(() => {
     const node = chatScrollRef.current;
@@ -285,6 +332,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     if (!node || typeof node.addEventListener !== 'function') return;
 
     let start: { x: number; y: number } | null = null;
+    let startScrollY = 0;
     const pointFrom = (event: TouchEvent, preferChanged: boolean): { x: number; y: number } | null => {
       const lists = preferChanged
         ? [event.changedTouches, event.touches]
@@ -301,6 +349,18 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       const y = touch.clientY ?? touch.pageY ?? 0;
       return { x, y };
     };
+    /** 홈 ScrollView(home_tab) 또는 window 의 현재 세로 스크롤 위치 — 맨 위(<=0)일 때만 당겨서 새로고침 */
+    const scrollTopFor = (target: EventTarget | null): number => {
+      const el = target as Element | null;
+      let containerTop = 0;
+      if (el && typeof el.closest === 'function') {
+        const homeNode = el.closest('[data-testid="home_tab"]') as unknown as { scrollTop?: number } | null;
+        if (homeNode && typeof homeNode.scrollTop === 'number') containerTop = homeNode.scrollTop;
+      }
+      const docTop = typeof document !== 'undefined' ? document.documentElement?.scrollTop ?? 0 : 0;
+      const winTop = typeof window !== 'undefined' ? window.scrollY || 0 : 0;
+      return Math.max(containerTop, docTop, winTop);
+    };
     const isHorizontalRegionTarget = (target: EventTarget | null): boolean => {
       const el = target as Element | null;
       if (!el || typeof el.closest !== 'function') return false;
@@ -313,9 +373,11 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
         return;
       }
       start = pointFrom(event, false);
+      startScrollY = scrollTopFor(event.target);
     };
     const onTouchEnd = (event: TouchEvent) => {
       const from = start;
+      const fromTop = startScrollY;
       start = null;
       if (ignoreSwipeRef.current) {
         ignoreSwipeRef.current = false;
@@ -325,7 +387,14 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       const end = pointFrom(event, true);
       if (!end) return;
       const next = resolveSwipeTab(from, end);
-      if (next) setTab(next);
+      if (next) {
+        setTab(next);
+        return;
+      }
+      // 홈 탭 맨 위에서 아래로 쭉 당기면(세로 dy > 70 && dy > |dx| * 1.5) 새로고침
+      if (tabRef.current === 'home' && resolvePullToRefresh(from, end, fromTop)) {
+        triggerPullRefresh();
+      }
     };
     const onTouchCancel = () => {
       start = null;
@@ -340,7 +409,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       node.removeEventListener('touchend', onTouchEnd);
       node.removeEventListener('touchcancel', onTouchCancel);
     };
-  }, []);
+  }, [triggerPullRefresh]);
 
   const openSandbox = useCallback((artifactId: string) => {
     setFileArtifactId(null);
@@ -473,6 +542,11 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
         onTouchEnd={Platform.OS === 'web' ? undefined : handleTouchEnd}
         onTouchCancel={Platform.OS === 'web' ? undefined : handleTouchCancel}
       >
+      {pullRefreshing ? (
+        <View style={styles.pullRefreshOverlay} pointerEvents="none" testID="pull_refresh_indicator">
+          <Text style={styles.pullRefreshText}>{t('pullToRefresh')}</Text>
+        </View>
+      ) : null}
       {tab === 'home' ? (
         /* ───────────── 탭 1 : 홈 (방송 스테이지 · 타이머 · 방 제목 · 번역 · 참여자) ───────────── */
         <ScrollView
@@ -1127,6 +1201,26 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: '100%',
     minWidth: 0,
+    overflow: 'hidden',
+  },
+  /** 당겨서 새로고침 인디케이터 — 탭 콘텐츠 맨 위 중앙에 잠깐 뜨는 알약 */
+  pullRefreshOverlay: {
+    position: 'absolute',
+    top: 10,
+    left: 0,
+    right: 0,
+    zIndex: 30,
+    alignItems: 'center',
+    pointerEvents: 'none',
+  },
+  pullRefreshText: {
+    backgroundColor: colors.deepTeal,
+    color: colors.white,
+    fontSize: 12,
+    fontWeight: '800',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radii.pill,
     overflow: 'hidden',
   },
   chatTab: {

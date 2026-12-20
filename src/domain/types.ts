@@ -109,6 +109,8 @@ export interface Room {
   aiInviteToken: string;
   aiInviteTokenRevoked: boolean;
   aiInviteTokenUses: number;
+  /** 요금 플랜 — 무료 한도 표기: 사람 (n/2) · AI 게스트 (n/2), Pro: 10/6 */
+  plan?: 'free' | 'pro';
   language: Locale | 'auto';
   translateEnabled: boolean;
   /** 답변 길이 설정 (절약형 · 일반형) */

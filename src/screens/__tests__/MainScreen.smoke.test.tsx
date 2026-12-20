@@ -59,7 +59,13 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', (
     expect(html).toContain('data-testid="room_title_text"');
     expect(html).toContain(DICTIONARIES.ko.invite);
     // 참여자: 호스트 1 + 게스트 1 + AI 게스트 2(무료 한도) + 도구 AI 2
-    expect(html).toContain(DICTIONARIES.ko.participantSummary.replace('{n}', '2').replace('{limit}', '2'));
+    expect(html).toContain(
+      DICTIONARIES.ko.participantSummary
+        .replace('{human}', '2')
+        .replace('{humanLimit}', '2')
+        .replace('{n}', '2')
+        .replace('{limit}', '2'),
+    );
     for (const name of ['호스트', '민지', '피클', '키래', '클링', '힉스필드']) {
       expect(html).toContain(name);
     }

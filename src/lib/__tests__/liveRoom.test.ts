@@ -17,6 +17,7 @@ import {
   DEFAULT_SUPABASE_URL,
   getSupabasePublicConfig,
   isDemoModeRequested,
+  resolveAiInvite,
   resolveLiveRoomCode,
 } from '../supabaseConfig';
 
@@ -47,6 +48,30 @@ describe('Supabase 공개 기본값과 라이브 방 코드', () => {
     expect(isDemoModeRequested('?room=kiwi-live&demo=1')).toBe(true);
     expect(isDemoModeRequested('')).toBe(false);
     expect(isDemoModeRequested('?room=kiwi-live')).toBe(false);
+  });
+});
+
+describe('외부 AI 초대 링크 (?as=ai&token=…) 판정', () => {
+  it('as=ai 이고 token 이 유효한 형식(폐기 아님)이면 AI 게스트로 입장한다', () => {
+    expect(
+      resolveAiInvite('?room=kiwi-live&as=ai&token=ai_inv_9f3c2a71e8d4'),
+    ).toEqual({ isAi: true, token: 'ai_inv_9f3c2a71e8d4' });
+    expect(resolveAiInvite('room=kiwi-live&as=AI&token=ai_inv_9f3c2a71e8d4').isAi).toBe(true);
+  });
+
+  it('token 이 없거나 revoked, 형식이 틀리거나 as=ai 가 없으면 AI 로 입장하지 않는다(사람 참여자)', () => {
+    expect(resolveAiInvite('?room=kiwi-live')).toEqual({ isAi: false, token: null });
+    expect(resolveAiInvite('?room=kiwi-live&as=ai')).toEqual({ isAi: false, token: null });
+    expect(resolveAiInvite('?room=kiwi-live&as=ai&token=revoked')).toEqual({ isAi: false, token: null });
+    expect(resolveAiInvite('?room=kiwi-live&as=ai&token=bad token!')).toEqual({
+      isAi: false,
+      token: null,
+    });
+    expect(resolveAiInvite('?room=kiwi-live&token=ai_inv_9f3c2a71e8d4')).toEqual({
+      isAi: false,
+      token: null,
+    });
+    expect(resolveAiInvite(undefined)).toEqual({ isAi: false, token: null });
   });
 });
 
@@ -100,6 +125,24 @@ describe('Supabase row → 앱 도메인 변환', () => {
     expect(member.name).toBe('김키위');
     expect(member.isOwner).toBe(true);
     expect(member.color).toMatch(/^#/);
+  });
+
+  it('외부 AI 초대 링크로 합류한 role=ai 행은 앱에서 대화 AI 게스트(dialogue_ai)로 매핑된다', () => {
+    const aiRow: LiveMemberRow = {
+      id: '55555555-5555-4555-8555-555555555555',
+      room_id: memberRow.room_id,
+      user_id: '66666666-6666-4666-8666-666666666666',
+      role: 'ai',
+      ai_kind: 'dialogue',
+      display_name: 'AI 게스트',
+      external: true,
+      joined_at: '2026-12-20T08:00:00.000Z',
+    };
+    const member = mapLiveMember(aiRow);
+    expect(member.kind).toBe('dialogue_ai');
+    expect(member.name).toBe('AI 게스트');
+    expect(member.external).toBe(true);
+    expect(member.isOwner).toBe(false);
   });
 
   it('메시지 행을 앱 Message로 바꾼다 (원문·번역·감정·첨부 보존)', () => {

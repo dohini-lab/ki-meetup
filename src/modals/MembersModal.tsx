@@ -5,7 +5,7 @@ import { ModalSheet } from '../components/ModalSheet';
 import { Avatar } from '../components/Avatar';
 import { AppButton, Badge, MutedText, SectionCard } from '../components/ui';
 import { roleLabelKey } from '../components/roleHelpers';
-import { getDialogueAiCapacity, getToolAiCreditCost } from '../domain/pricing';
+import { getDialogueAiCapacity, getParticipantSummary, getToolAiCreditCost } from '../domain/pricing';
 import { DIALOGUE_AI_PRESETS, TOOL_AI_PRESETS, type MemberPreset } from '../domain/mockData';
 import type { Member } from '../domain/types';
 import { useI18n } from '../i18n';
@@ -27,10 +27,11 @@ export function MembersModal({
   onOpenPlans: () => void;
 }) {
   const { t } = useI18n();
-  const { members, addMember, removeMember, me } = useRoom();
+  const { members, addMember, removeMember, me, room } = useRoom();
   const [notice, setNotice] = useState<{ text: string; paywall?: boolean; error?: boolean } | null>(null);
   const isHost = Boolean(me.isOwner);
-  const capacity = getDialogueAiCapacity(members);
+  const capacity = getDialogueAiCapacity(members, room.plan ?? 'free');
+  const summary = getParticipantSummary(members, room.plan ?? 'free');
 
   const presetToMember = (preset: MemberPreset): Member => ({
     id: preset.id,
@@ -107,7 +108,12 @@ export function MembersModal({
 
       <SectionCard>
         <Text style={styles.label} testID="members_participant_summary">
-          {t('participantSummary', { n: capacity.current, limit: capacity.limit })}
+          {t('participantSummary', {
+            human: summary.human,
+            humanLimit: summary.humanLimit,
+            n: summary.dialogueAi,
+            limit: summary.dialogueAiLimit,
+          })}
         </Text>
         <View style={{ gap: 8 }}>
           {members.map((m) => {

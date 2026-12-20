@@ -26,7 +26,7 @@ import {
   type LiveRoomConnection,
   type LiveRoomRow,
 } from '../lib/liveRoom';
-import { getSupabasePublicConfig, isDemoModeRequested, resolveLiveRoomCode } from '../lib/supabaseConfig';
+import { getSupabasePublicConfig, isDemoModeRequested, resolveAiInvite, resolveLiveRoomCode } from '../lib/supabaseConfig';
 import type {
   Artifact,
   BackgroundSettings,
@@ -493,6 +493,8 @@ export function RoomProvider({
     const config = getSupabasePublicConfig();
     const search = window.location.search;
     const code = resolveLiveRoomCode(search);
+    // ?as=ai&token=<token> 이면 외부 AI 게스트(role='ai', ai_kind='dialogue')로 합류한다.
+    const aiInvite = resolveAiInvite(search);
     let cancelled = false;
     let pendingNameUpdate: string | null = null;
     const fallbackToDemo = () => {
@@ -506,6 +508,7 @@ export function RoomProvider({
       anonKey: config.anonKey,
       code,
       nickname: connectNameRef.current,
+      aiInvite,
       callbacks: {
         onSnapshot: (snap) => {
           if (cancelled) return;
