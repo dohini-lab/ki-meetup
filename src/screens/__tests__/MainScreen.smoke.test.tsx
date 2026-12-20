@@ -40,7 +40,10 @@ describe('MainScreen 스모크 렌더 (react-native-web SSR) — 2탭 구조', (
     const html = renderMain({ locale: 'ko' });
     // 상단 앱바 · 2탭 바
     expect(html).toContain('Ki-Meetup');
-    expect(html).toContain('LIVE');
+    // 로컬 데모(initialState)는 헤더 모드 배지가 LIVE가 아니라 DEMO로 표시된다
+    expect(html).toContain('data-testid="mode_badge"');
+    expect(html).toContain(`>${DICTIONARIES.ko.demo}<`);
+    expect(html).not.toContain(`>${DICTIONARIES.ko.live}<`);
     expect(html).toContain(DICTIONARIES.ko.tabHome);
     expect(html).toContain(DICTIONARIES.ko.tabChat);
     expect(html).toContain('data-testid="tab_home"');

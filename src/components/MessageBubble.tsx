@@ -79,6 +79,7 @@ export function MessageBubble({
         uri={member?.avatarUri}
         ring={member?.avatarRing}
         size={34}
+        showAddBadge={isMine}
         emotionFace={emotion?.face}
         testID="message_avatar"
       />

@@ -184,7 +184,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   const { t, locale } = useI18n();
   const { width: viewportWidth } = useWindowDimensions();
   const compactHeader = viewportWidth > 0 && viewportWidth < COMPACT_HEADER_BREAKPOINT;
-  const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle } = useRoom();
+  const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle, isLiveMode } = useRoom();
   const now = useNow(30000);
   const composerRef = useRef<ComposerHandle>(null);
   const chatScrollRef = useRef<ScrollViewInstance>(null);
@@ -262,7 +262,9 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   const [inviteVisible, setInviteVisible] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(room.title);
-  const [profileVisible, setProfileVisible] = useState(false);
+  /** 프로필 편집 모달 대상 — null이면 닫힘. me.id면 내 프로필, AI 멤버 id면 호스트가 그 AI를 꾸민다 */
+  const [profileTargetId, setProfileTargetId] = useState<string | null>(null);
+  const profileVisible = profileTargetId !== null;
   const [backgroundVisible, setBackgroundVisible] = useState(false);
   const [pricingVisible, setPricingVisible] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
@@ -448,9 +450,16 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
         <View style={[styles.appBarInner, compactHeader && styles.appBarInnerCompact]}>
           <View style={styles.brandWrap}>
             <Text style={styles.brand}>Ki-Meetup</Text>
-            <View style={[styles.livePill, compactHeader && styles.livePillCompact]}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveText}>{t('live')}</Text>
+            <View
+              testID="mode_badge"
+              style={[
+                styles.livePill,
+                !isLiveMode && styles.demoPill,
+                compactHeader && styles.livePillCompact,
+              ]}
+            >
+              <View style={[styles.liveDot, !isLiveMode && styles.demoDot]} />
+              <Text style={[styles.liveText, !isLiveMode && styles.demoText]}>{isLiveMode ? t('live') : t('demo')}</Text>
             </View>
             <RefreshButton compact={compactHeader} />
           </View>
@@ -482,12 +491,12 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
             </Pressable>
             <Pressable
               testID="appbar_profile"
-              onPress={() => setProfileVisible(true)}
+              onPress={() => setProfileTargetId(me.id)}
               accessibilityRole="button"
               accessibilityLabel={t('profile')}
               style={{ marginLeft: 2 }}
             >
-              <Avatar uri={me.avatarUri} ring={me.avatarRing} size={34} testID="appbar_avatar" />
+              <Avatar uri={me.avatarUri} ring={me.avatarRing} size={34} showAddBadge testID="appbar_avatar" />
             </Pressable>
             <Pressable
               testID="appbar_settings"
@@ -556,7 +565,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.column}>
-            <BroadcastStage settings={room.background} testID="broadcast_stage" />
+            <BroadcastStage settings={room.background} live={isLiveMode} testID="broadcast_stage" />
 
             <View style={styles.stageActions}>
               <Pressable
@@ -669,7 +678,8 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
             {/* 참여자 (사람 + AI 프로필 구분) — 가로 스크롤 영역은 탭 스와이프에서 제외 */}
             <View testID="participant_strip_region" onTouchStart={markHorizontalRegion}>
               <ParticipantStrip
-                onPressMe={() => setProfileVisible(true)}
+                onPressMe={() => setProfileTargetId(me.id)}
+                onEditMember={(member) => setProfileTargetId(member.id)}
                 onManage={() => setMembersVisible(true)}
               />
             </View>
@@ -815,7 +825,11 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       </View>
 
       <InviteModal visible={inviteVisible} onClose={() => setInviteVisible(false)} />
-      <ProfileEditModal visible={profileVisible} onClose={() => setProfileVisible(false)} />
+      <ProfileEditModal
+        visible={profileVisible}
+        onClose={() => setProfileTargetId(null)}
+        targetMember={profileTargetId ? members.find((m) => m.id === profileTargetId) ?? me : null}
+      />
       <BackgroundEditModal visible={backgroundVisible} onClose={() => setBackgroundVisible(false)} />
       <PricingModal visible={pricingVisible} onClose={() => setPricingVisible(false)} />
       <SettingsModal
@@ -934,6 +948,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: radii.pill,
   },
+  demoPill: {
+    backgroundColor: colors.mint,
+  },
   livePillCompact: {
     paddingHorizontal: 4,
   },
@@ -943,11 +960,17 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: colors.coral,
   },
+  demoDot: {
+    backgroundColor: colors.muted,
+  },
   liveText: {
     fontSize: 10,
     fontWeight: '900',
     color: colors.coral,
     letterSpacing: 0.5,
+  },
+  demoText: {
+    color: colors.muted,
   },
   appBarActions: {
     flexDirection: 'row',

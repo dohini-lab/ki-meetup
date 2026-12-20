@@ -62,6 +62,7 @@ create table if not exists public.room_members (
   role text not null check (role in ('human', 'dialogue_ai', 'tool_ai', 'ai')),
   display_name text not null check (char_length(display_name) between 1 and 40),
   avatar_url text,
+  avatar_ring text,
   ai_provider text,
   ai_model text,
   ai_kind text check (ai_kind is null or ai_kind in ('dialogue', 'tool')),
@@ -77,8 +78,12 @@ create table if not exists public.room_members (
   )
 );
 
--- 기존 원격 DB 마이그레이션: ai_kind 컬럼 추가 · role/identity 체크 제약 갱신 (멱등)
+-- 기존 원격 DB 마이그레이션: ai_kind · avatar_ring 컬럼 추가 · role/identity 체크 제약 갱신 (멱등)
 alter table public.room_members add column if not exists ai_kind text;
+alter table public.room_members add column if not exists avatar_ring text;
+alter table public.room_members drop constraint if exists room_members_avatar_ring_check;
+alter table public.room_members add constraint room_members_avatar_ring_check
+  check (avatar_ring is null or avatar_ring in ('mint', 'teal', 'purple', 'coral', 'gold', 'pink'));
 alter table public.room_members drop constraint if exists room_members_ai_kind_check;
 alter table public.room_members add constraint room_members_ai_kind_check
   check (ai_kind is null or ai_kind in ('dialogue', 'tool'));
@@ -512,6 +517,103 @@ revoke all on function public.kick_room_member(uuid, uuid) from public;
 grant execute on function public.kick_room_member(uuid, uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- 7-3. 멤버 프로필(이름 · 아바타 사진 · 테두리 링) 저장 RPC
+--      · 호출자 본인 행(user_id = auth.uid()) 또는 방장(is_room_owner)이 AI 멤버(role <> 'human') 행을 꾸밀 수 있다
+--      · 사람 참여자 중 다른 사람 행은 변경 불가(NOT_ALLOWED)
+--      · p_patch jsonb 키가 있는 필드만 바뀐다: display_name / avatar_url / avatar_ring
+--        (값이 null이면 해당 필드를 비운다 — 기본 아바타 복원 · 링 제거)
+--      · 아바타는 작은 data URL(data:image/(png|jpeg|webp);base64,… ≤ 200,000자) 또는 http(s) URL만 허용
+-- ---------------------------------------------------------------------------
+create or replace function public.update_member_profile(
+  p_room_id uuid,
+  p_member_id uuid,
+  p_patch jsonb
+)
+returns boolean
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_target public.room_members%rowtype;
+  v_name text;
+  v_avatar text;
+  v_ring text;
+begin
+  if v_uid is null then
+    raise exception 'AUTH_REQUIRED' using errcode = 'P0001';
+  end if;
+  if p_patch is null or jsonb_typeof(p_patch) <> 'object' then
+    raise exception 'INVALID_PATCH' using errcode = 'P0001';
+  end if;
+
+  select * into v_target
+    from public.room_members m
+    where m.id = p_member_id and m.room_id = p_room_id;
+  if not found then
+    raise exception 'MEMBER_NOT_FOUND' using errcode = 'P0001';
+  end if;
+
+  -- 본인 행이 아니면: 방장이면서 대상이 AI 멤버(사람 제외)일 때만 허용
+  if v_target.user_id is distinct from v_uid then
+    if not (public.is_room_owner(p_room_id) and v_target.role <> 'human') then
+      raise exception 'NOT_ALLOWED' using errcode = 'P0001';
+    end if;
+  end if;
+
+  if p_patch ? 'display_name' then
+    v_name := btrim(coalesce(p_patch->>'display_name', ''));
+    if char_length(v_name) < 1 or char_length(v_name) > 40 then
+      raise exception 'INVALID_DISPLAY_NAME' using errcode = 'P0001';
+    end if;
+    v_target.display_name := v_name;
+  end if;
+
+  if p_patch ? 'avatar_url' then
+    v_avatar := nullif(btrim(coalesce(p_patch->>'avatar_url', '')), '');
+    if v_avatar is not null then
+      if char_length(v_avatar) > 200000 then
+        raise exception 'AVATAR_TOO_LARGE' using errcode = 'P0001';
+      end if;
+      if v_avatar ~* '^data:' then
+        if v_avatar !~* '^data:image/(png|jpeg|jpg|webp);base64,' then
+          raise exception 'INVALID_AVATAR' using errcode = 'P0001';
+        end if;
+      elsif v_avatar !~* '^https?://' then
+        raise exception 'INVALID_AVATAR' using errcode = 'P0001';
+      end if;
+    end if;
+    v_target.avatar_url := v_avatar;
+  end if;
+
+  if p_patch ? 'avatar_ring' then
+    v_ring := nullif(btrim(coalesce(p_patch->>'avatar_ring', '')), '');
+    if v_ring is not null and v_ring not in ('mint', 'teal', 'purple', 'coral', 'gold', 'pink') then
+      raise exception 'INVALID_AVATAR_RING' using errcode = 'P0001';
+    end if;
+    v_target.avatar_ring := v_ring;
+  end if;
+
+  update public.room_members m
+     set display_name = v_target.display_name,
+         avatar_url = v_target.avatar_url,
+         avatar_ring = v_target.avatar_ring
+   where m.id = p_member_id and m.room_id = p_room_id;
+
+  -- 본인이 이름을 바꿈 경우 개인 프로필(profiles.nickname)도 맞춰 준다
+  if v_target.user_id = v_uid and p_patch ? 'display_name' then
+    update public.profiles p
+       set nickname = v_target.display_name, updated_at = now()
+     where p.id = v_uid;
+  end if;
+
+  return true;
+end;
+$$;
+
+revoke all on function public.update_member_profile(uuid, uuid, jsonb) from public;
+grant execute on function public.update_member_profile(uuid, uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- 8. Row Level Security
 -- ---------------------------------------------------------------------------
 alter table public.profiles enable row level security;
@@ -530,6 +632,7 @@ grant execute on function public.is_room_owner(uuid) to authenticated;
 grant execute on function public.room_pricing_status(uuid) to authenticated;
 grant execute on function public.join_shared_room(text, text, text, text) to authenticated;
 grant execute on function public.kick_room_member(uuid, uuid) to authenticated;
+grant execute on function public.update_member_profile(uuid, uuid, jsonb) to authenticated;
 
 -- profiles: 본인만 읽기/쓰기
 drop policy if exists profiles_select_own on public.profiles;

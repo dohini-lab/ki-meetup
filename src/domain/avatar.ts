@@ -44,3 +44,30 @@ export function isAvatarRingId(value: unknown): value is AvatarRingId {
 export function hasAvatarPhoto(uri: string | undefined | null): uri is string {
   return typeof uri === 'string' && uri.trim().length > 0;
 }
+
+// ---------------------------------------------------------------------------
+// 아바타 DB 저장 (room_members.avatar_url · avatar_ring)
+//  - 사진은 160px 정사각형 JPEG data URL로 줄여서 저장한다 (Storage 서명 URL 왕복 없이
+//    다른 기기·새로고침에서도 바로 렌더된다). 문자열 길이 가드로 행 비대화를 막는다.
+// ---------------------------------------------------------------------------
+
+/** DB(update_member_profile RPC)에 담을 수 있는 아바타 data URL 최대 길이 (문자 수, 약 150KB) */
+export const MAX_AVATAR_DATA_URL_CHARS = 200_000;
+/** 저장용 아바타 리사이즈 한 변(px) */
+export const AVATAR_STORAGE_PX = 160;
+export const AVATAR_STORAGE_QUALITY = 0.82;
+const AVATAR_DATA_URL_RE = /^data:image\/(png|jpe?g|webp);base64,/i;
+
+/**
+ * DB에 저장할 수 있는 아바타 URI인지
+ *  - `data:image/(png|jpeg|webp);base64,…` 이고 길이 가드 이하
+ *  - 또는 `http(s)://…` (이미 원격 URL인 경우 / 예: 데모 프리셋)
+ */
+export function isPersistableAvatarUri(uri: string | undefined | null): uri is string {
+  if (!hasAvatarPhoto(uri)) return false;
+  const value = uri.trim();
+  if (value.startsWith('data:')) {
+    return AVATAR_DATA_URL_RE.test(value) && value.length <= MAX_AVATAR_DATA_URL_CHARS;
+  }
+  return /^https?:\/\//i.test(value);
+}

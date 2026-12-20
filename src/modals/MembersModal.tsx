@@ -121,7 +121,13 @@ export function MembersModal({
             const credit = getToolAiCreditCost(m);
             return (
               <View key={m.id} style={styles.memberRow}>
-                <Avatar uri={m.avatarUri} ring={m.avatarRing} size={34} testID={`member_avatar_${m.id}`} />
+                <Avatar
+                  uri={m.avatarUri}
+                  ring={m.avatarRing}
+                  size={34}
+                  showAddBadge={m.id === me.id}
+                  testID={`member_avatar_${m.id}`}
+                />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={styles.memberName} numberOfLines={1}>
                     {m.isOwner ? '👑 ' : ''}
@@ -184,7 +190,7 @@ export function MembersModal({
                     testID={`add_dialogue_${p.id}`}
                     style={[styles.presetRow, exists && { opacity: 0.45 }]}
                   >
-                    <Avatar uri={p.avatarUri} size={32} testID={`preset_avatar_${p.id}`} />
+                    <Avatar uri={p.avatarUri} size={32} showAddBadge={false} testID={`preset_avatar_${p.id}`} />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.presetName}>{p.name}</Text>
                       <MutedText>{t('externalBadge')} · URL</MutedText>
@@ -215,7 +221,7 @@ export function MembersModal({
                     testID={`add_tool_${p.id}`}
                     style={[styles.presetRow, exists && { opacity: 0.45 }]}
                   >
-                    <Avatar uri={p.avatarUri} size={32} testID={`preset_avatar_${p.id}`} />
+                    <Avatar uri={p.avatarUri} size={32} showAddBadge={false} testID={`preset_avatar_${p.id}`} />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.presetName}>{p.name}</Text>
                       <MutedText>{p.labelKey ? t(p.labelKey) : ''}</MutedText>

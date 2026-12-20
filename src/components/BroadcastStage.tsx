@@ -10,17 +10,20 @@ import { colors, radii } from '../theme';
 /**
  * B 시안 방송형 합방 UI (16:9)
  *  - 글자 없는 B 베이스 + 텍스트 레이어 분리형
- *  - 상단 헤더바: `Ki-Meetup` (딥틸) + `· LIVE` (코랄) — 4개 언어 공통
+ *  - 상단 헤더바: `Ki-Meetup` (딥틸) + `· LIVE` (코랄, 라이브 방) / `· DEMO` (회색, 로컬 데모)
  *  - 하단 자막 바: 현재 언어의 자막 레이어 — 언어 전환 시 즉시 교체
  *  - 사용자 사진 선택 시에도 같은 텍스트 레이어를 유지하고 밝기/오버레이만 조절
  */
 export function BroadcastStage({
   settings,
   compact = false,
+  live = true,
   testID,
 }: {
   settings: BackgroundSettings;
   compact?: boolean;
+  /** 라이브(실시간 DB) 방이면 true → · LIVE, 로컬 데모면 false → · DEMO */
+  live?: boolean;
   testID?: string;
 }) {
   const { t } = useI18n();
@@ -84,7 +87,7 @@ export function BroadcastStage({
                 textShadowRadius: Math.max(1, 2 * scale),
               }}
             >
-              Ki-Meetup <Text style={{ color: colors.coral }}>· {t('live')}</Text>
+              Ki-Meetup <Text style={{ color: live ? colors.coral : colors.muted }}>· {live ? t('live') : t('demo')}</Text>
             </Text>
           </View>
 

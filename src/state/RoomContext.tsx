@@ -1,8 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { getTrialStatus, canAddDialogueAI, type TrialStatus } from '../domain/pricing';
+import { isPersistableAvatarUri } from '../domain/avatar';
 import { MAX_AI_AUTO_TURNS, parseMentions, resolveResponders } from '../domain/mentions';
-import { validateNickname } from '../domain/nickname';
+import { validateGuestName, validateNickname } from '../domain/nickname';
 import { generateDemoReply, normalizeReplyLength } from '../domain/replyLength';
 import { useNow } from '../hooks/useNow';
 import { useI18n } from '../i18n';
@@ -22,6 +23,7 @@ import {
   mapLiveMessage,
   mapLiveRoom,
   sortMessages,
+  type LiveMemberProfileInput,
   type LiveMemberRow,
   type LiveMessageRow,
   type LiveRoomConnection,
@@ -71,6 +73,28 @@ export function canRemoveMember(
   return true;
 }
 
+/**
+ * 카드 편집 권한
+ *  - 사람 참여자 카드: 본인(me)만 편집할 수 있다 (다른 사람 카드는 클릭 불가).
+ *  - AI 멤버(대화 AI 게스트·도구 AI) 카드: 본인(AI 게스트로 입장한 경우) 또는 방장(호스트)이 꾸밀 수 있다.
+ */
+export function canEditMember(
+  members: readonly Member[],
+  meId: string,
+  targetId: string,
+): boolean {
+  const target = members.find((m) => m.id === targetId);
+  if (!target) return false;
+  if (targetId === meId) return true;
+  const me = members.find((m) => m.id === meId);
+  return Boolean(me?.isOwner && target.kind !== 'human');
+}
+
+/** 프로필(이름·아바타·링·감정) 패치 — 한 멤버 id에 적용할 부분 변경 */
+export type ProfilePatch = Partial<
+  Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'emotion'>
+>;
+
 /** 라이브 연결 중(멤버 0명)에만 쓰이는 빈 내 프로필 — 데모 이름을 노출하지 않는다 */
 const EMPTY_ME: Member = { id: '', kind: 'human', name: '', color: '#2F8F83' };
 
@@ -95,7 +119,7 @@ export type RoomAction =
   | {
       type: 'UPDATE_PROFILE';
       memberId: string;
-      patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'emotion'>>;
+      patch: ProfilePatch;
     }
   | { type: 'SET_BACKGROUND'; patch: Partial<BackgroundSettings> }
   | { type: 'SET_TRANSLATE'; enabled: boolean }
@@ -258,13 +282,15 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
     }
 
     case 'UPDATE_PROFILE': {
-      if (action.memberId !== currentMeId(state)) return state;
-      if (
-        action.patch.name !== undefined &&
-        !isDefaultNickname(action.patch.name) &&
-        !validateNickname(action.patch.name).valid
-      ) {
-        return state; // 기본 닉네임(언어별 호스트·참여자) 외에는 UI·리듀서 이중 검증
+      const target = state.members.find((m) => m.id === action.memberId);
+      if (!target || !canEditMember(state.members, currentMeId(state), action.memberId)) return state;
+      if (action.patch.name !== undefined) {
+        const name = action.patch.name;
+        const valid =
+          target.kind !== 'human'
+            ? validateGuestName(name).valid
+            : isDefaultNickname(name) || validateNickname(name).valid;
+        if (!valid) return state; // 기본 닉네임(언어별 호스트·참여자) 외에는 UI·리듀서 이중 검증
       }
       return {
         ...state,
@@ -404,13 +430,8 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
       const members = action.members.map((m) => {
         const prev = existing.get(m.id);
         if (!prev) return m;
-        // 로컬에서 꾸민 아바타·테두리·감정은 유지하고 DB의 이름·역할을 반영한다.
-        return {
-          ...m,
-          avatarUri: prev.avatarUri ?? m.avatarUri,
-          avatarRing: prev.avatarRing ?? m.avatarRing,
-          emotion: prev.emotion ?? m.emotion,
-        };
+        // 이름·아바타·테두리 링은 DB(room_members)가 기준이다. DB에 없는 감정만 로컬 값을 유지한다.
+        return { ...m, emotion: prev.emotion ?? m.emotion };
       });
       return { ...state, members };
     }
@@ -444,7 +465,12 @@ export interface RoomContextValue {
   setEmotion: (memberId: string, emotion: EmotionId) => void;
   addMember: (member: Member) => boolean;
   removeMember: (memberId: string) => Promise<boolean>;
-  updateProfile: (patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'emotion'>>) => void;
+  /** 로컬 미리보기 전용 — DB 저장 없이 방 상태에만 반영한다 (모달에서 고르는 중 / 취소 시 되돌리기) */
+  previewProfile: (memberId: string, patch: ProfilePatch) => void;
+  /** 내 프로필 저장(로컬 + 라이브 DB) */
+  updateProfile: (patch: ProfilePatch) => Promise<boolean>;
+  /** 대상 멤버 프로필 저장(본인 또는 호스트가 AI 멤버) — 로컬 + 라이브 DB(update_member_profile RPC) */
+  updateMemberProfile: (memberId: string, patch: ProfilePatch) => Promise<boolean>;
   setBackground: (patch: Partial<BackgroundSettings>) => void;
   setRoomTitle: (title: string) => void;
   toggleTranslate: () => void;
@@ -655,13 +681,56 @@ export function RoomProvider({
     [meId],
   );
 
+  const previewProfile = useCallback((memberId: string, patch: ProfilePatch) => {
+    const current = stateRef.current;
+    const activeMeId = liveRef.current?.meMemberId ?? current.meId ?? ME_ID;
+    if (!canEditMember(current.members, activeMeId, memberId)) return;
+    dispatch({ type: 'UPDATE_PROFILE', memberId, patch });
+  }, []);
+
+  const updateMemberProfile = useCallback(async (memberId: string, patch: ProfilePatch): Promise<boolean> => {
+    const current = stateRef.current;
+    const activeMeId = liveRef.current?.meMemberId ?? current.meId ?? ME_ID;
+    if (!canEditMember(current.members, activeMeId, memberId)) return false;
+    const prev = current.members.find((m) => m.id === memberId);
+    dispatch({ type: 'UPDATE_PROFILE', memberId, patch });
+
+    const conn = liveRef.current;
+    // 로컬 데모 모드이거나 DB에 없는 로컬 전용 멤버(데모 샘플 등)는 방 상태만 바꾼다.
+    if (!conn || !isRemoteMemberId(memberId)) return true;
+
+    // 멤버 필드 → RPC jsonb 패치(display_name · avatar_url · avatar_ring)
+    const input: LiveMemberProfileInput = {};
+    if (patch.name !== undefined) input.displayName = patch.name.trim();
+    if ('avatarUri' in patch) {
+      if (!patch.avatarUri) input.avatarUrl = null; // 기본 아바타로 복원
+      else if (isPersistableAvatarUri(patch.avatarUri)) input.avatarUrl = patch.avatarUri.trim();
+      // 저장 불가능한 URI(예: 네이티브 file:// 원본)는 DB에 보내지 않고 로컬 미리보기만 유지한다.
+    }
+    if ('avatarRing' in patch) input.avatarRing = patch.avatarRing ?? null;
+    const ok = await conn.updateMemberProfile(memberId, input);
+    if (!ok && prev) {
+      // DB 저장 실패 시 낙관적으로 바꾼 로컬 상태를 되돌린다.
+      dispatch({
+        type: 'UPDATE_PROFILE',
+        memberId,
+        patch: {
+          name: prev.name,
+          avatarUri: prev.avatarUri,
+          avatarRing: prev.avatarRing,
+          emotion: prev.emotion,
+        },
+      });
+    }
+    return ok;
+  }, []);
+
   const updateProfile = useCallback(
-    (patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'emotion'>>) => {
-      dispatch({ type: 'UPDATE_PROFILE', memberId: liveRef.current?.meMemberId ?? meId, patch });
-      const conn = liveRef.current;
-      if (conn && patch.name) void conn.updateDisplayName(patch.name);
+    (patch: ProfilePatch) => {
+      const activeMeId = liveRef.current?.meMemberId ?? stateRef.current.meId ?? meId;
+      return updateMemberProfile(activeMeId, patch);
     },
-    [meId],
+    [meId, updateMemberProfile],
   );
 
   const setBackground = useCallback((patch: Partial<BackgroundSettings>) => {
@@ -713,7 +782,9 @@ export function RoomProvider({
       setEmotion,
       addMember,
       removeMember,
+      previewProfile,
       updateProfile,
+      updateMemberProfile,
       setBackground,
       setRoomTitle,
       toggleTranslate,
@@ -730,7 +801,9 @@ export function RoomProvider({
       setEmotion,
       addMember,
       removeMember,
+      previewProfile,
       updateProfile,
+      updateMemberProfile,
       setBackground,
       setRoomTitle,
       toggleTranslate,

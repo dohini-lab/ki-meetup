@@ -12,7 +12,9 @@ import { colors } from '../theme';
 
 /**
  * 공용 Avatar — 사진이 있으면 원형 사진, 없으면 기본 실루엣 아바타
- *  - 기본 아바타: 연한 회색 원(#F2F2F2) + 검정 사람 실루엣 + 우측 하단 검정 원 안 흰색 +
+ *  - 기본 아바타: 연한 회색 원(#F2F2F2) + 검정 사람 실루엣
+ *  - 우측 하단 `+` 배지는 본인(me) 아바타에만 `showAddBadge`로 명시적으로 켠다.
+ *    다른 참여자·AI의 기본 실루엣에는 표시하지 않아 눌리는 버튼으로 오해되지 않게 한다.
  *  - 아바타 꾸미기: 테두리 컬러 링(6종)을 고르면 헤더·참여자·말풍선에 그대로 반영된다
  */
 export function Avatar({
@@ -27,7 +29,7 @@ export function Avatar({
   uri?: string;
   ring?: AvatarRingId | string;
   size?: number;
-  /** 기본 아바타 우측 하단 + 배지 표시 (기본: size 28 이상이면 표시) */
+  /** 기본 아바타 우측 하단 + 배지 표시 (기본: 숨김 — 본인(me)이 편집할 수 있는 아바타에만 켠다) */
   showAddBadge?: boolean;
   emotionFace?: string;
   dimmed?: boolean;
@@ -38,7 +40,7 @@ export function Avatar({
   const ringWidth = ringColor ? Math.max(2, size * 0.075) : 0;
   const ringGap = ringColor ? Math.max(1.5, size * 0.04) : 0;
   const inner = Math.max(8, size - 2 * (ringWidth + ringGap));
-  const badgeVisible = showAddBadge ?? size >= 28;
+  const badgeVisible = showAddBadge ?? false;
   const badgeSize = Math.max(12, Math.round(size * 0.38));
 
   return (

@@ -21,6 +21,7 @@ export const ko = {
   // common
   appName: 'Ki-Meetup',
   live: 'LIVE',
+  demo: 'DEMO',
   liveConnecting: '실시간 방에 연결 중…',
   liveConnectingHint: '잠시만 기다려 주세요. 방 대화와 참여자를 불러오고 있어요.',
   refresh: '새로고침',
@@ -132,6 +133,9 @@ export const ko = {
   avatarPhotoError: '사진을 불러오지 못했어요. 권한을 확인해 주세요.',
   avatarPhotoSelected: '사진을 선택했어요',
   avatarRestored: '기본 아바타로 돌아왔어요',
+  guestProfileTitle: '{name} 꾸미기',
+  hostGuestEditHint: '호스트가 이 AI 게스트의 이름·아바타·테두리 색을 바꿀 수 있어요',
+  profileSaveError: '저장하지 못했어요. 연결을 확인해 주세요.',
   defaultEmotionLabel: '기본 감정',
 
   // background
@@ -286,6 +290,7 @@ export type TranslationKey = keyof typeof ko;
 export const en: Record<TranslationKey, string> = {
   appName: 'Ki-Meetup',
   live: 'LIVE',
+  demo: 'DEMO',
   liveConnecting: 'Connecting to the live room…',
   liveConnectingHint: 'Just a moment — loading the room’s conversation and participants.',
   refresh: 'Refresh',
@@ -394,6 +399,9 @@ export const en: Record<TranslationKey, string> = {
   avatarPhotoError: "Couldn't load the photo. Please check permissions.",
   avatarPhotoSelected: 'Photo selected',
   avatarRestored: 'Back to the default avatar',
+  guestProfileTitle: 'Customize {name}',
+  hostGuestEditHint: "As host, you can change this AI guest's name, avatar, and border color",
+  profileSaveError: "Couldn't save. Please check your connection.",
   defaultEmotionLabel: 'Default mood',
 
   backgroundTitle: 'Room background',
@@ -538,6 +546,7 @@ export const en: Record<TranslationKey, string> = {
 export const ja: Record<TranslationKey, string> = {
   appName: 'Ki-Meetup',
   live: 'LIVE',
+  demo: 'DEMO',
   liveConnecting: 'ライブルームに接続中…',
   liveConnectingHint: '少しお待ちください。ルームの会話と参加者を読み込んでいます。',
   refresh: '更新',
@@ -645,6 +654,9 @@ export const ja: Record<TranslationKey, string> = {
   avatarPhotoError: '写真を読み込めませんでした。権限を確認してください。',
   avatarPhotoSelected: '写真を選びました',
   avatarRestored: 'デフォルトアバターに戻りました',
+  guestProfileTitle: '{name} の飾りつけ',
+  hostGuestEditHint: 'ホストはこのAIゲストの名前・アバター・枠の色を変更できます',
+  profileSaveError: '保存できませんでした。接続を確認してください。',
   defaultEmotionLabel: '基本の気分',
 
   backgroundTitle: '合房の背景',
@@ -788,6 +800,7 @@ export const ja: Record<TranslationKey, string> = {
 export const es: Record<TranslationKey, string> = {
   appName: 'Ki-Meetup',
   live: 'LIVE',
+  demo: 'DEMO',
   liveConnecting: 'Conectando a la sala en vivo…',
   liveConnectingHint: 'Un momento: cargando la conversación y los participantes de la sala.',
   refresh: 'Recargar',
@@ -899,6 +912,9 @@ export const es: Record<TranslationKey, string> = {
   avatarPhotoError: 'No se pudo cargar la foto. Revisa los permisos.',
   avatarPhotoSelected: 'Foto seleccionada',
   avatarRestored: 'De vuelta al avatar predeterminado',
+  guestProfileTitle: 'Personalizar {name}',
+  hostGuestEditHint: 'Como anfitrión, puedes cambiar el nombre, avatar y color del borde de esta IA invitada',
+  profileSaveError: 'No se pudo guardar. Revisa la conexión.',
   defaultEmotionLabel: 'Ánimo por defecto',
 
   backgroundTitle: 'Fondo de la sala',

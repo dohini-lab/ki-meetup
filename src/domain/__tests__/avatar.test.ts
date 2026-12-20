@@ -7,6 +7,8 @@ import {
   getAvatarRingColor,
   hasAvatarPhoto,
   isAvatarRingId,
+  isPersistableAvatarUri,
+  MAX_AVATAR_DATA_URL_CHARS,
 } from '../avatar';
 import { createDemoState, DIALOGUE_AI_PRESETS, TOOL_AI_PRESETS } from '../mockData';
 import { initRoomState, roomReducer } from '../../state/RoomContext';
@@ -103,5 +105,36 @@ describe('아바타 프로필 설정 i18n (4개 언어)', () => {
     expect(DICTIONARIES.ko.avatarDecorate).toBe('아바타 프로필 설정');
     expect(DICTIONARIES.ko.avatarPick).toBe('갤러리에서 사진 고르기');
     expect(DICTIONARIES.ko.avatarRestore).toBe('기본 아바타로 복원');
+  });
+});
+
+describe('아바타 DB 저장 가능 여부 (크기 가드)', () => {
+  it('작은 data:image(JPEG/PNG/WebP) base64와 http(s) URL은 저장 가능하다', () => {
+    expect(isPersistableAvatarUri('data:image/jpeg;base64,AAAA')).toBe(true);
+    expect(isPersistableAvatarUri('data:image/png;base64,AAAA')).toBe(true);
+    expect(isPersistableAvatarUri('data:image/webp;base64,AAAA')).toBe(true);
+    expect(isPersistableAvatarUri('https://example.com/a.png')).toBe(true);
+    expect(isPersistableAvatarUri('http://example.com/a.png')).toBe(true);
+  });
+
+  it('저장 가드를 넘는 data URL·SVG·data URI가 아닌 로컬 URI·빈 값은 저장할 수 없다', () => {
+    const huge = `data:image/jpeg;base64,${'A'.repeat(MAX_AVATAR_DATA_URL_CHARS)}`;
+    expect(isPersistableAvatarUri(huge)).toBe(false);
+    expect(isPersistableAvatarUri('data:image/svg+xml;base64,AAAA')).toBe(false);
+    expect(isPersistableAvatarUri('file:///gallery/photo.png')).toBe(false);
+    expect(isPersistableAvatarUri('blob:https://example.com/123')).toBe(false);
+    expect(isPersistableAvatarUri('')).toBe(false);
+    expect(isPersistableAvatarUri(undefined)).toBe(false);
+  });
+});
+
+describe('호스트 AI 게스트 꾸미기 i18n (4개 언어)', () => {
+  it('4개 언어 모두 guestProfileTitle·hostGuestEditHint·profileSaveError가 있다', () => {
+    for (const locale of LOCALES) {
+      for (const key of ['guestProfileTitle', 'hostGuestEditHint', 'profileSaveError'] as const) {
+        expect(DICTIONARIES[locale][key], `${locale}.${key}`).toBeTruthy();
+      }
+      expect(DICTIONARIES[locale].guestProfileTitle).toContain('{name}');
+    }
   });
 });

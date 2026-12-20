@@ -65,6 +65,17 @@ export function weightedPoints(text: string): number {
   return total;
 }
 
+/**
+ * AI 게스트(호스트가 꾸미는 카드 포함) 이름 검증
+ *  - 사람 닉네임과 같은 가중치·금칙어 규칙을 따르되, 공백은 허용한다
+ *    (기본 이름 'AI 게스트'처럼 띄어쓴 이름을 그대로 저장할 수 있게)
+ */
+export function validateGuestName(input: string): NicknameValidation {
+  const trimmed = input.trim();
+  if (!trimmed) return validateNickname('');
+  return validateNickname(trimmed.replace(/\s+/g, ''));
+}
+
 export function validateNickname(input: string): NicknameValidation {
   const chars = Array.from(input);
   let points = 0;

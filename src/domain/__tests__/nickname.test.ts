@@ -5,6 +5,7 @@ import {
   charWeight,
   NICKNAME_MAX_POINTS,
   NICKNAME_MIN_POINTS,
+  validateGuestName,
   validateNickname,
   weightedPoints,
 } from '../nickname';
@@ -127,5 +128,19 @@ describe('닉네임 가중치 20포인트 검증기', () => {
   it('잔여 포인트는 항상 0~20 범위', () => {
     expect(validateNickname('가나다라마바사아자차카타').remainingPoints).toBe(0);
     expect(validateNickname('a').remainingPoints).toBe(19);
+  });
+});
+
+describe('AI 게스트 이름 검증 (호스트가 꾸미는 AI 카드)', () => {
+  it('공백이 있는 기본 이름 AI 게스트를 그대로 허용하고, 나머지 규칙은 사람 닠네임과 같다', () => {
+    expect(validateGuestName('AI 게스트').valid).toBe(true);
+    expect(validateGuestName('AI 게스트').points).toBe(8);
+    expect(validateGuestName('김키클').valid).toBe(true);
+    // 너무 짧거나 무의미한 공백만·금칙어·금지 문자는 거부
+    expect(validateGuestName('A').errors).toContain('too_short');
+    expect(validateGuestName('   ').errors).toContain('required');
+    expect(validateGuestName('admin 봇').errors).toContain('banned_word');
+    expect(validateGuestName('키클!').errors).toContain('invalid_char');
+    expect(validateGuestName('가나다라마바사아자차카타').errors).toContain('too_long');
   });
 });

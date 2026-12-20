@@ -6,12 +6,13 @@ import { Avatar } from '../components/Avatar';
 import { roleLabelKey } from '../components/roleHelpers';
 import { ModalSheet } from '../components/ModalSheet';
 import { AppButton, MutedText, SectionCard } from '../components/ui';
-import { AVATAR_CROP_ASPECT, AVATAR_RINGS, type AvatarRingId } from '../domain/avatar';
+import { AVATAR_CROP_ASPECT, AVATAR_RINGS, isPersistableAvatarUri, type AvatarRingId } from '../domain/avatar';
 import { EMOTIONS } from '../domain/emotions';
-import { validateNickname, type NicknameErrorCode } from '../domain/nickname';
-import type { EmotionId } from '../domain/types';
+import { validateGuestName, validateNickname, type NicknameErrorCode } from '../domain/nickname';
+import type { EmotionId, Member } from '../domain/types';
+import { shrinkAvatarUri } from '../lib/avatarImage';
 import { useI18n, type TranslationKey } from '../i18n';
-import { useRoom } from '../state/RoomContext';
+import { useRoom, type ProfilePatch } from '../state/RoomContext';
 import { colors, radii, SYSTEM_FONT } from '../theme';
 
 const ERROR_KEY: Record<NicknameErrorCode, TranslationKey> = {
@@ -23,47 +24,78 @@ const ERROR_KEY: Record<NicknameErrorCode, TranslationKey> = {
 };
 
 /**
- * 프로필 편집 (사람·AI 공통 스펙 중 내 프로필)
- *  - 닉네임 가중치 20포인트 검증기: 한글 2pt · 영문/숫자 1pt · 최소 2pt · 최대 20pt
+ * 프로필 편집 (내 프로필 · 호스트가 여는 AI 게스트 프로필)
+ *  - 닉네임 가중치 20포인트 검증기: 한글 2pt · 영문/숫자 1pt · 최소 2pt · 최대 20pt (AI 게스트 이름은 공백 허용)
  *  - 아바타: 갤러리에서 1:1 사진 고르기 / 기본 실루엣으로 복원 / 테두리 컬러 링 꾸미기
  *  - 아바타 미리보기를 누르면 바로 갤러리 사진 선택이 열린다
- *  - 고른 사진·링은 헤더·참여자 목록·말풍선 아바타에 즉시 반영되고, 취소하면 원래대로 돌아간다
+ *  - 고른 사진·링은 헤더·참여자 목록·말풍선 아바타에 즉시 미리 반영되고, 취소하면 원래대로 돌아간다
+ *  - 저장 시 로컬 + 라이브 DB(update_member_profile RPC)에 이름·아바타·링을 함께 저장한다
  */
-export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+export function ProfileEditModal({
+  visible,
+  onClose,
+  targetMember,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  /** 호스트가 AI 게스트 카드를 눌러 열 때의 대상 멤버 — 없으면 내 프로필 */
+  targetMember?: Member | null;
+}) {
   const { t } = useI18n();
-  const { me, updateProfile } = useRoom();
+  const { me, members, previewProfile, updateMemberProfile } = useRoom();
+  // members에서 최신 대상을 찾아 실시간 동기화된 이름·아바타를 반영한다.
+  const target = members.find((m) => m.id === (targetMember?.id ?? me.id)) ?? targetMember ?? me;
+  const isSelf = target.id === me.id;
+  const isHuman = target.kind === 'human';
 
-  const [nickname, setNickname] = useState(me.name);
-  const [avatarUri, setAvatarUri] = useState<string | undefined>(me.avatarUri);
-  const [avatarRing, setAvatarRing] = useState<AvatarRingId | undefined>(me.avatarRing);
-  const [emotion, setEmotion] = useState<EmotionId | undefined>(me.emotion);
+  const [nickname, setNickname] = useState(target.name);
+  const [avatarUri, setAvatarUri] = useState<string | undefined>(target.avatarUri);
+  const [avatarRing, setAvatarRing] = useState<AvatarRingId | undefined>(target.avatarRing);
+  const [emotion, setEmotion] = useState<EmotionId | undefined>(target.emotion);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   /** 모달을 연 시점의 아바타 상태 — 취소 시 되돌린다 */
   const originalAvatar = useRef<{ avatarUri?: string; avatarRing?: AvatarRingId }>({});
+  /** 열린 상태 · 현재 아바타 값 (비동기 리사이즈 완료 시점 검사용) */
+  const activeRef = useRef(false);
+  const avatarRef = useRef<{ avatarUri?: string; avatarRing?: AvatarRingId }>({});
+  avatarRef.current = { avatarUri, avatarRing };
 
   useEffect(() => {
     if (visible) {
-      setNickname(me.name);
-      setAvatarUri(me.avatarUri);
-      setAvatarRing(me.avatarRing);
-      setEmotion(me.emotion);
+      const fresh = members.find((m) => m.id === (targetMember?.id ?? me.id)) ?? targetMember ?? me;
+      setNickname(fresh.name);
+      setAvatarUri(fresh.avatarUri);
+      setAvatarRing(fresh.avatarRing);
+      setEmotion(fresh.emotion);
       setPhotoError(null);
       setNotice(null);
-      originalAvatar.current = { avatarUri: me.avatarUri, avatarRing: me.avatarRing };
+      setSaving(false);
+      originalAvatar.current = { avatarUri: fresh.avatarUri, avatarRing: fresh.avatarRing };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, target.id]);
+
+  useEffect(() => {
+    activeRef.current = visible;
+    return () => {
+      activeRef.current = false;
+    };
   }, [visible]);
 
-  const validation = useMemo(() => validateNickname(nickname), [nickname]);
+  const validation = useMemo(
+    () => (isHuman ? validateNickname(nickname) : validateGuestName(nickname)),
+    [nickname, isHuman],
+  );
   const progress = Math.min(1, validation.points / validation.maxPoints);
 
-  /** 아바타 변경을 방 상태에 즉시 반영 (헤더·참여자·말풍선 실시간 갱신) */
+  /** 아바타 변경을 방 상태에 즉시 미리 반영 (헤더·참여자·말풍선 실시간 갱신 · DB 저장은 저장 버튼에서) */
   const applyAvatar = (nextUri: string | undefined, nextRing: AvatarRingId | undefined) => {
     setAvatarUri(nextUri);
     setAvatarRing(nextRing);
-    updateProfile({ avatarUri: nextUri, avatarRing: nextRing });
+    previewProfile(target.id, { avatarUri: nextUri, avatarRing: nextRing });
   };
 
   const pickAvatarPhoto = async () => {
@@ -76,8 +108,17 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
         quality: 0.9,
       });
       if (!result.canceled && result.assets && result.assets[0]?.uri) {
-        applyAvatar(result.assets[0].uri, avatarRing);
+        const picked = result.assets[0].uri;
+        applyAvatar(picked, avatarRef.current.avatarRing);
         setNotice(t('avatarPhotoSelected'));
+        // DB 저장용으로 작은 data URL로 줄인다 (브라우저 캔버스). 줄어들면 미리보기도 그 값으로 교체.
+        if (!isPersistableAvatarUri(picked)) {
+          void shrinkAvatarUri(picked).then((small) => {
+            if (!activeRef.current || small === picked) return;
+            if (avatarRef.current.avatarUri !== picked) return;
+            applyAvatar(small, avatarRef.current.avatarRing);
+          });
+        }
       }
     } catch {
       setPhotoError(t('avatarPhotoError'));
@@ -93,32 +134,47 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
   const revertAvatar = () => {
     const orig = originalAvatar.current;
     if (avatarUri !== orig.avatarUri || avatarRing !== orig.avatarRing) {
-      updateProfile({ avatarUri: orig.avatarUri, avatarRing: orig.avatarRing });
+      previewProfile(target.id, { avatarUri: orig.avatarUri, avatarRing: orig.avatarRing });
     }
   };
 
   const handleClose = () => {
+    if (saving) return;
     revertAvatar();
     onClose();
   };
 
-  const save = () => {
-    if (!validation.valid) return;
-    updateProfile({
-      name: nickname,
-      avatarUri,
+  const save = async () => {
+    if (!validation.valid || saving) return;
+    setSaving(true);
+    // 아직 원본 URI(file:// 등)면 저장 직전에 한 번 더 축소를 시도한다.
+    let storedUri = avatarUri;
+    if (storedUri && !isPersistableAvatarUri(storedUri)) {
+      const small = await shrinkAvatarUri(storedUri);
+      if (isPersistableAvatarUri(small)) storedUri = small;
+    }
+    const patch: ProfilePatch = {
+      name: nickname.trim(),
+      avatarUri: storedUri,
       avatarRing,
-      emotion,
-    });
+    };
+    if (isSelf && isHuman) patch.emotion = emotion;
+    const ok = await updateMemberProfile(target.id, patch);
+    setSaving(false);
+    if (!ok) {
+      setNotice(t('profileSaveError'));
+      return;
+    }
     onClose();
   };
 
   const emotionFace = EMOTIONS.find((e) => e.id === emotion)?.face;
+  const modalTitle = isSelf ? t('profileTitle') : t('guestProfileTitle', { name: target.name });
 
   return (
     <ModalSheet
       visible={visible}
-      title={t('profileTitle')}
+      title={modalTitle}
       onClose={handleClose}
       closeLabel={t('close')}
       testID="profile_modal"
@@ -127,9 +183,9 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
           <AppButton label={t('cancel')} onPress={handleClose} tone="ghost" style={{ flex: 1 }} />
           <AppButton
             label={t('save')}
-            onPress={save}
+            onPress={() => void save()}
             tone="primary"
-            disabled={!validation.valid}
+            disabled={!validation.valid || saving}
             testID="profile_save"
             style={{ flex: 1.4 }}
           />
@@ -149,6 +205,7 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
               uri={avatarUri}
               ring={avatarRing}
               size={66}
+              showAddBadge
               emotionFace={emotionFace}
               testID="profile_avatar"
             />
@@ -158,10 +215,10 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
               {nickname || '—'}
             </Text>
             <Text style={styles.previewMeta}>
-              {t(roleLabelKey('human', me.isOwner))}
+              {t(roleLabelKey(target.kind, target.isOwner))}
             </Text>
             <Text style={styles.previewHint} numberOfLines={2}>
-              {t('avatarTapHint')}
+              {!isSelf ? t('hostGuestEditHint') : t('avatarTapHint')}
             </Text>
           </View>
         </View>
@@ -277,28 +334,30 @@ export function ProfileEditModal({ visible, onClose }: { visible: boolean; onClo
           : null}
       </SectionCard>
 
-      <SectionCard>
-        <Text style={styles.label}>{t('defaultEmotionLabel')}</Text>
-        <View style={styles.emotionGrid}>
-          {EMOTIONS.map((em) => {
-            const active = emotion === em.id;
-            return (
-              <Pressable
-                key={em.id}
-                onPress={() => setEmotion(em.id)}
-                accessibilityRole="button"
-                accessibilityLabel={t(`emotion_${em.id}` as 'emotion_happy')}
-                style={[styles.emotionChip, active && { borderColor: em.color, backgroundColor: `${em.color}22` }]}
-              >
-                <Text style={{ fontSize: 16 }}>{em.emoji}</Text>
-                <Text style={[styles.emotionText, active && { color: em.color }]}>
-                  {t(`emotion_${em.id}` as 'emotion_happy')}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </SectionCard>
+      {isSelf && isHuman ? (
+        <SectionCard>
+          <Text style={styles.label}>{t('defaultEmotionLabel')}</Text>
+          <View style={styles.emotionGrid}>
+            {EMOTIONS.map((em) => {
+              const active = emotion === em.id;
+              return (
+                <Pressable
+                  key={em.id}
+                  onPress={() => setEmotion(em.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(`emotion_${em.id}` as 'emotion_happy')}
+                  style={[styles.emotionChip, active && { borderColor: em.color, backgroundColor: `${em.color}22` }]}
+                >
+                  <Text style={{ fontSize: 16 }}>{em.emoji}</Text>
+                  <Text style={[styles.emotionText, active && { color: em.color }]}>
+                    {t(`emotion_${em.id}` as 'emotion_happy')}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </SectionCard>
+      ) : null}
     </ModalSheet>
   );
 }

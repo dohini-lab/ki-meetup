@@ -9,6 +9,7 @@
  */
 
 import type { EmotionId, Locale, Member, Message, MessageAttachment, MessageTranslations, MemberRole, ReplyLength, Room, BackgroundSettings, FontId } from '../domain/types';
+import { isAvatarRingId, type AvatarRingId } from '../domain/avatar';
 import { isDefaultNickname } from '../i18n/locales';
 
 export interface LiveRoomRow {
@@ -31,6 +32,8 @@ export interface LiveMemberRow {
   role: MemberRole | 'ai';
   display_name: string;
   avatar_url?: string | null;
+  /** 아바타 테두리 컬러 링 (mint·teal·purple·coral·gold·pink) */
+  avatar_ring?: string | null;
   ai_provider?: string | null;
   ai_model?: string | null;
   /** role='ai' 일 때 'dialogue' = 대화 AI 게스트 (외부 AI 초대 링크로 합류) */
@@ -94,6 +97,7 @@ export function mapLiveMember(row: LiveMemberRow): Member {
     external: row.role === 'ai' ? true : Boolean(row.external),
   };
   if (row.avatar_url) member.avatarUri = row.avatar_url;
+  if (isAvatarRingId(row.avatar_ring)) member.avatarRing = row.avatar_ring as AvatarRingId;
   if (row.role === 'tool_ai' && typeof row.credits_per_run === 'number') {
     member.creditsPerRun = row.credits_per_run;
   }
@@ -207,12 +211,26 @@ export interface LiveSendInput {
   attachments?: MessageAttachment[];
 }
 
+export interface LiveMemberProfileInput {
+  /** 새 표시 이름 (trim 후 1~40자) */
+  displayName?: string;
+  /** null 이면 기본 아바타로 되돌림(avatar_url = null), undefined 면 변경하지 않음 */
+  avatarUrl?: string | null;
+  /** null 이면 테두리 링 제거, undefined 면 변경하지 않음 */
+  avatarRing?: AvatarRingId | null;
+}
+
 export interface LiveRoomConnection {
   roomId: string;
   code: string;
   meMemberId: string;
   sendMessage: (input: LiveSendInput) => Promise<boolean>;
   updateDisplayName: (name: string) => Promise<boolean>;
+  /**
+   * 멤버 프로필(이름·아바타·테두리 링)을 DB(update_member_profile RPC)에 저장한다.
+   *  - 자기 자신의 행 또는 호스트(is_owner)가 AI 멤버 행을 꾸밀 수 있다 (서버 RPC가 동일 규칙으로 검증).
+   */
+  updateMemberProfile: (memberId: string, input: LiveMemberProfileInput) => Promise<boolean>;
   updateRoomTitle: (title: string) => Promise<boolean>;
   /** 호스트(방장)가 자기 자신을 제외한 참여자/AI 멤버를 내보낸다 (kick_room_member RPC). */
   kickMember: (memberId: string) => Promise<boolean>;
@@ -466,20 +484,34 @@ export async function connectLiveRoom(opts: {
       }
     },
     async updateDisplayName(name: string): Promise<boolean> {
+      return connection.updateMemberProfile(meMemberId, { displayName: name });
+    },
+    async updateMemberProfile(memberId: string, input: LiveMemberProfileInput): Promise<boolean> {
       try {
-        const [memberRes, profileRes] = await Promise.all([
-          client.from('room_members').update({ display_name: name }).eq('id', meMemberId).select('*').single(),
-          client.from('profiles').upsert({ id: meUserId, nickname: name, updated_at: new Date().toISOString() }),
-        ]);
-        if (memberRes.error) return false;
-        if (!profileRes.error) {
-          const res = await client
-            .from('room_members')
-            .select('*')
-            .eq('room_id', roomId)
-            .order('joined_at', { ascending: true });
-          if (!res.error && res.data) callbacks.onMembers(res.data as LiveMemberRow[]);
+        if (!memberId || !isRemoteMemberId(memberId)) return false;
+        const patch: Record<string, unknown> = {};
+        if (input.displayName !== undefined) {
+          const name = input.displayName.trim();
+          if (!name) return false;
+          patch.display_name = name;
         }
+        if (input.avatarUrl !== undefined) patch.avatar_url = input.avatarUrl;
+        if (input.avatarRing !== undefined) patch.avatar_ring = input.avatarRing;
+        if (Object.keys(patch).length === 0) return true;
+
+        const rpc = await client.rpc('update_member_profile', {
+          p_room_id: roomId,
+          p_member_id: memberId,
+          p_patch: patch,
+        });
+        if (rpc.error || rpc.data !== true) return false;
+        // 로컬 상태는 호출한 쪽에서 바로 반영하고, 여기서는 최신 멤버 목록을 다시 읽어 다른 기기와 맞춘다.
+        const res = await client
+          .from('room_members')
+          .select('*')
+          .eq('room_id', roomId)
+          .order('joined_at', { ascending: true });
+        if (!res.error && res.data) callbacks.onMembers(res.data as LiveMemberRow[]);
         return true;
       } catch {
         return false;

@@ -15,12 +15,17 @@ import { Badge } from './ui';
  * 참여자 스트립 — 사람과 AI를 프로필/역할 배지로 구분
  *  - 사람: 민트 배지 · 대화 AI: 퍼플 배지 · 도구 AI: 골드 배지 + 크레딧 표기
  *  - 내 카드(방장)를 누르면 프로필 편집, 마지막 `＋` 카드는 참여자 관리
+ *  - 카드 클릭/편집 권한: 사람은 본인 카드만, AI 멤버는 본인이거나 호스트(방장)일 때 프로필을 꾸밀 수 있다
+ *  - 기본 실루엣의 `+` 배지는 편집 가능한 내 카드(isMe)에만 표시한다
  */
 export function ParticipantStrip({
   onPressMe,
+  onEditMember,
   onManage,
 }: {
   onPressMe: () => void;
+  /** 호스트가 AI 멤버 카드를 눌렀을 때 (없으면 onPressMe로 처리) */
+  onEditMember?: (member: Member) => void;
   onManage: () => void;
 }) {
   const { t } = useI18n();
@@ -42,7 +47,7 @@ export function ParticipantStrip({
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {members.map((m) => (
-          <MemberCard key={m.id} member={m} isMe={m.id === me.id} onPressMe={onPressMe} />
+          <MemberCard key={m.id} member={m} isMe={m.id === me.id} onPressMe={onPressMe} onEditMember={onEditMember} />
         ))}
         <Pressable
           testID="open_members"
@@ -65,29 +70,40 @@ function MemberCard({
   member,
   isMe,
   onPressMe,
+  onEditMember,
 }: {
   member: Member;
   isMe: boolean;
   onPressMe: () => void;
+  onEditMember?: (member: Member) => void;
 }) {
   const { t } = useI18n();
+  const { me } = useRoom();
   const palette = roleColor[member.kind];
   const emotion = getEmotion(member.emotion);
   const creditCost = getToolAiCreditCost(member);
+  // 사람은 본인 카드만(다른 사람 카드는 클릭 불가), AI 멤버는 본인이거나 호스트가 꾸밀 수 있다.
+  const canEdit = isMe || Boolean(me.isOwner && member.kind !== 'human');
+  const handlePress = () => {
+    if (isMe) onPressMe();
+    else if (onEditMember) onEditMember(member);
+  };
 
   return (
     <Pressable
-      disabled={!isMe}
-      onPress={isMe ? onPressMe : undefined}
-      accessibilityRole={isMe ? 'button' : undefined}
+      testID={`participant_card_${member.id}`}
+      disabled={!canEdit}
+      onPress={canEdit ? handlePress : undefined}
+      accessibilityRole={canEdit ? 'button' : undefined}
       accessibilityLabel={`${member.name} · ${t(roleLabelKey(member.kind, member.isOwner))}`}
-      style={[styles.card, isMe && styles.cardMe]}
+      style={({ pressed }) => [styles.card, isMe && styles.cardMe, pressed && canEdit && { opacity: 0.8 }]}
     >
       <View testID={isMe ? 'participant_me_avatar' : undefined} style={styles.avatarPress}>
         <Avatar
           uri={member.avatarUri}
           ring={member.avatarRing}
           size={40}
+          showAddBadge={isMe}
           emotionFace={emotion?.face}
           testID={`participant_avatar_${member.id}`}
         />

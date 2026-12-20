@@ -28,6 +28,7 @@ vi.mock('expo-image-picker', () => ({ launchImageLibraryAsync: imagePickerMock }
 vi.mock('expo-clipboard', () => ({ setStringAsync: clipboardMock }));
 
 import { AVATAR_CROP_ASPECT, AVATAR_RINGS } from '../../domain/avatar';
+import { DIALOGUE_AI_PRESETS, TOOL_AI_PRESETS } from '../../domain/mockData';
 import { DICTIONARIES } from '../../i18n/locales';
 import { I18nProvider } from '../../i18n';
 import { initRoomState, RoomProvider, type RoomState } from '../../state/RoomContext';
@@ -91,6 +92,16 @@ function clickTid(id: string): void {
   });
 }
 
+function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const proto =
+    field.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  act(() => {
+    setter?.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 /** 2번 Meetup(채팅) 탭으로 전환 (말풍선 아바타는 채팅 탭에 있다) */
 async function openChatTab(): Promise<void> {
   clickTid('tab_chat');
@@ -147,10 +158,35 @@ describe('아바타 갤러리·꾸미기', () => {
     // 참여자 스트립 아바타 (1번 홈 탭)
     expect(tid('participant_avatar_u_kiwi_default')).not.toBeNull();
     expect(tid('participant_avatar_ai_pickle_default')).not.toBeNull();
-    // 말풍선 아바타 (2번 Meetup 탭)
+    // + 배지는 편집 가능한 내 카드에만 — 다른 참여자·AI 실루엣에는 보이지 않는다
+    expect(tid('participant_avatar_u_kiwi_add')).not.toBeNull();
+    for (const id of ['u_minji', 'ai_pickle', 'ai_kirae', 'tool_kling', 'tool_higgsfield']) {
+      expect(tid(`participant_avatar_${id}_default`)).not.toBeNull();
+      expect(tid(`participant_avatar_${id}_add`)).toBeNull();
+    }
+    // 말풍선 아바타 (2번 Meetup 탭): 내가 보낸 말풍선(msg_1)에만 + 배지
     await openChatTab();
     expect(document.querySelectorAll('[data-testid="message_avatar_default"]').length).toBeGreaterThan(0);
     expect(tid('message_avatar_add')).not.toBeNull();
+    expect(document.querySelectorAll('[data-testid="message_avatar_add"]').length).toBe(1);
+  });
+
+  it('참여자 관리 모달에서도 내 아바타에만 + 배지가 보이고, 다른 참여자·AI·추가 프리셋에는 표시되지 않는다', async () => {
+    mount(freshState());
+    await settle();
+    clickTid('open_members');
+    await settle();
+    expect(tid('members_modal')).not.toBeNull();
+
+    expect(tid('member_avatar_u_kiwi_add')).not.toBeNull();
+    for (const id of ['u_minji', 'ai_pickle', 'ai_kirae', 'tool_kling', 'tool_higgsfield']) {
+      expect(tid(`member_avatar_${id}_default`)).not.toBeNull();
+      expect(tid(`member_avatar_${id}_add`)).toBeNull();
+    }
+    // 추가 프리셋(AI) 아바타에도 + 배지를 표시하지 않는다
+    for (const p of [...DIALOGUE_AI_PRESETS, ...TOOL_AI_PRESETS]) {
+      expect(tid(`preset_avatar_${p.id}_add`)).toBeNull();
+    }
   });
 
   it('상단 아바타 → 프로필 편집이 열리고, 미리보기를 누르면 바로 갤러리 사진 선택(1:1)이 실행된다', async () => {
@@ -279,5 +315,72 @@ describe('아바타 갤러리·꾸미기', () => {
     clickTid('profile_avatar_preview');
     await settle();
     expect(tid('appbar_avatar_photo')).not.toBeNull();
+  });
+
+  it('호스트는 AI 게스트 카드를 눌러 이름·아바타·테두리 색을 꾸민다 — 다른 사람 카드는 클릭해도 열리지 않는다', async () => {
+    mount(freshState());
+    await settle();
+
+    // 다른 사람(민지) 카드는 클릭 불가 — 눌러도 모달이 열리지 않는다
+    expect(mustTid('participant_card_u_minji').getAttribute('aria-disabled')).toBe('true');
+    clickTid('participant_card_u_minji');
+    await settle();
+    expect(tid('profile_modal')).toBeNull();
+
+    // 호스트(me)는 AI 게스트(피클) 카드를 눌러 프로필 편집을 연다
+    expect(mustTid('participant_card_ai_pickle').getAttribute('aria-disabled')).not.toBe('true');
+    clickTid('participant_card_ai_pickle');
+    await settle();
+    expect(tid('profile_modal')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.guestProfileTitle.replace('{name}', '피클'));
+    expect(bodyText()).toContain(DICTIONARIES.ko.hostGuestEditHint);
+    expect(mustTid<HTMLInputElement>('nickname_input').value).toBe('피클');
+    // AI 카드 편집에서는 내 감정 섹션을 보여주지 않는다
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.defaultEmotionLabel);
+
+    // 이름(공백 포함 가능) + 컬러 링 + 사진을 바꿔서 저장
+    typeInto(mustTid<HTMLInputElement>('nickname_input'), '키클 AI');
+    await settle();
+    expect(bodyText()).toContain(DICTIONARIES.ko.nicknameOk);
+    const coral = AVATAR_RINGS.find((r) => r.id === 'coral')!;
+    clickTid('avatar_ring_coral');
+    await settle();
+    expect(hasBorderColor(mustTid('participant_avatar_ai_pickle'), coral.color)).toBe(true);
+    imagePickerMock.mockImplementationOnce(async () => ({
+      canceled: false,
+      assets: [{ uri: 'data:image/jpeg;base64,AAAA' }],
+    }));
+    clickTid('pick_avatar_photo');
+    await settle();
+    expect(tid('participant_avatar_ai_pickle_photo')).not.toBeNull();
+
+    clickTid('profile_save');
+    await settle();
+    await finishModalExit('profile_modal');
+    expect(tid('profile_modal')).toBeNull();
+    const card = mustTid('participant_card_ai_pickle');
+    expect(card.textContent).toContain('키클 AI');
+    expect(hasBorderColor(mustTid('participant_avatar_ai_pickle'), coral.color)).toBe(true);
+    expect(tid('participant_avatar_ai_pickle_photo')).not.toBeNull();
+
+    // 다시 열면 저장된 AI 게스트 이름·링이 유지된다
+    clickTid('participant_card_ai_pickle');
+    await settle();
+    expect(mustTid<HTMLInputElement>('nickname_input').value).toBe('키클 AI');
+    expect(hasBorderColor(mustTid('profile_avatar'), coral.color)).toBe(true);
+  });
+
+  it('호스트가 아니면 AI 게스트 카드를 눌러도 편집이 열리지 않는다', async () => {
+    const base = freshState();
+    const nonHost: RoomState = {
+      ...base,
+      members: base.members.map((m) => (m.id === 'u_kiwi' ? { ...m, isOwner: false } : m)),
+    };
+    mount(nonHost);
+    await settle();
+    expect(mustTid('participant_card_ai_pickle').getAttribute('aria-disabled')).toBe('true');
+    clickTid('participant_card_ai_pickle');
+    await settle();
+    expect(tid('profile_modal')).toBeNull();
   });
 });

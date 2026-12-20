@@ -1,0 +1,239 @@
+/**
+ * 라이브 연결(connectLiveRoom) — 멤버 프로필 DB 저장 경로 검증
+ *  - supabase-js를 가짜 클라이언트로 바꿔 update_member_profile RPC 호출·재조회·거부 케이스를 확인한다.
+ *  - 아바타·테두리 링·이름이 RPC jsonb 패치(display_name · avatar_url · avatar_ring)로 전달되는지 검증
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const mock = vi.hoisted(() => {
+  const state = {
+    rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
+    memberRows: [] as Record<string, unknown>[],
+  };
+
+  function makeQuery(resolver: () => { data: unknown; error: null }) {
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = () => q;
+    q.order = () => q;
+    q.limit = () => q;
+    q.single = () => Promise.resolve(resolver());
+    q.then = (onFulfilled: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) =>
+      Promise.resolve(resolver()).then(onFulfilled, onRejected);
+    return q;
+  }
+
+  const roomRow = {
+    id: 'room-uuid-1',
+    owner_id: 'uid-1',
+    title: 'Ki-Meetup',
+    room_created_at: '2026-12-20T07:00:00.000Z',
+    share_code: 'test-room',
+  };
+
+  const client = {
+    auth: {
+      getSession: () =>
+        Promise.resolve({
+          data: {
+            session: {
+              access_token: 'anon-token',
+              user: { id: 'uid-1' },
+            },
+          },
+        }),
+    },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      state.rpcCalls.push({ name, args });
+      if (name === 'join_shared_room') return Promise.resolve({ data: roomRow.id, error: null });
+      if (name === 'update_member_profile') {
+        const p = (args.p_patch ?? {}) as Record<string, unknown>;
+        const row = state.memberRows.find((r) => r.id === args.p_member_id);
+        if (row) {
+          if ('display_name' in p) row.display_name = p.display_name;
+          if ('avatar_url' in p) row.avatar_url = p.avatar_url;
+          if ('avatar_ring' in p) row.avatar_ring = p.avatar_ring;
+        }
+        return Promise.resolve({ data: true, error: null });
+      }
+      return Promise.resolve({ data: null, error: { message: 'unexpected rpc' } });
+    },
+    from: (table: string) => {
+      if (table === 'rooms') return makeQuery(() => ({ data: roomRow, error: null }));
+      if (table === 'room_members') return makeQuery(() => ({ data: state.memberRows.map((r) => ({ ...r })), error: null }));
+      if (table === 'messages') return makeQuery(() => ({ data: [], error: null }));
+      return makeQuery(() => ({ data: null, error: null }));
+    },
+    realtime: { setAuth: () => Promise.resolve() },
+    channel: () => {
+      const ch: Record<string, unknown> = {};
+      ch.on = () => ch;
+      ch.subscribe = (cb: (status: string) => void) => {
+        cb('SUBSCRIBED');
+        return ch;
+      };
+      return ch;
+    },
+    removeChannel: () => Promise.resolve(),
+  };
+
+  return { state, client };
+});
+
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: vi.fn(() => mock.client),
+}));
+
+import { connectLiveRoom, type LiveMemberRow, type LiveRoomConnection } from '../liveRoom';
+import { canEditMember } from '../../state/RoomContext';
+import { mapLiveMember } from '../liveRoom';
+
+let conn: LiveRoomConnection | null = null;
+
+afterEach(() => {
+  conn?.disconnect();
+  conn = null;
+  mock.state.rpcCalls.length = 0;
+});
+
+async function connectWith(onMembers: (rows: LiveMemberRow[]) => void) {
+  mock.state.memberRows = [
+    {
+      id: 'a1000000-0000-4000-8000-000000000001',
+      room_id: 'room-uuid-1',
+      user_id: 'uid-1',
+      role: 'human',
+      display_name: '호스트',
+      avatar_url: null,
+      avatar_ring: null,
+      is_owner: true,
+      external: false,
+      joined_at: '2026-12-20T07:00:00.000Z',
+    },
+    {
+      id: 'a1000000-0000-4000-8000-000000000002',
+      room_id: 'room-uuid-1',
+      user_id: 'ai-user',
+      role: 'ai',
+      ai_kind: 'dialogue',
+      display_name: 'AI 게스트',
+      avatar_url: null,
+      avatar_ring: null,
+      is_owner: false,
+      external: true,
+      joined_at: '2026-12-20T07:01:00.000Z',
+    },
+  ];
+  const c = await connectLiveRoom({
+    url: 'https://example.supabase.co',
+    anonKey: 'anon-key',
+    code: 'test-room',
+    nickname: '',
+    callbacks: {
+      onSnapshot: () => undefined,
+      onMessage: () => undefined,
+      onMembers,
+      onRoom: () => undefined,
+      onStatus: () => undefined,
+    },
+  });
+  conn = c;
+  return c;
+}
+
+describe('라이브 멤버 프로필 저장 RPC (update_member_profile)', () => {
+  it('호스트가 AI 게스트의 이름·아바타 data URL·링을 저장하면 jsonb 패치로 전달되고 최신 행이 onMembers로 돌아온다', async () => {
+    const onMembers = vi.fn();
+    const c = await connectWith(onMembers);
+    expect(c).not.toBeNull();
+
+    const ok = await c!.updateMemberProfile('a1000000-0000-4000-8000-000000000002', {
+      displayName: '  키클 AI  ',
+      avatarUrl: 'data:image/jpeg;base64,AAAA',
+      avatarRing: 'coral',
+    });
+    expect(ok).toBe(true);
+
+    const call = mock.state.rpcCalls.find((x) => x.name === 'update_member_profile');
+    expect(call?.args).toEqual({
+      p_room_id: 'room-uuid-1',
+      p_member_id: 'a1000000-0000-4000-8000-000000000002',
+      p_patch: {
+        display_name: '키클 AI',
+        avatar_url: 'data:image/jpeg;base64,AAAA',
+        avatar_ring: 'coral',
+      },
+    });
+    expect(onMembers).toHaveBeenCalledTimes(1);
+    const rows = onMembers.mock.calls[0]![0] as LiveMemberRow[];
+    const ai = rows.find((r) => r.id === 'a1000000-0000-4000-8000-000000000002')!;
+    expect(ai.display_name).toBe('키클 AI');
+    expect(ai.avatar_url).toBe('data:image/jpeg;base64,AAAA');
+    expect(ai.avatar_ring).toBe('coral');
+    // DB 행 → 앱 Member 매핑에도 반영
+    const mapped = rows.map(mapLiveMember).find((m) => m.id === ai.id)!;
+    expect(mapped.name).toBe('키클 AI');
+    expect(mapped.avatarUri).toBe('data:image/jpeg;base64,AAAA');
+    expect(mapped.avatarRing).toBe('coral');
+  });
+
+  it('아바타·링을 null로 보내면 기본 아바타 복원·링 제거가 DB에 반영된다', async () => {
+    const onMembers = vi.fn();
+    const c = await connectWith(onMembers);
+    await c!.updateMemberProfile('a1000000-0000-4000-8000-000000000002', {
+      avatarUrl: 'data:image/jpeg;base64,AAAA',
+      avatarRing: 'gold',
+    });
+    onMembers.mockClear();
+    mock.state.rpcCalls.length = 0;
+
+    const ok = await c!.updateMemberProfile('a1000000-0000-4000-8000-000000000002', {
+      avatarUrl: null,
+      avatarRing: null,
+    });
+    expect(ok).toBe(true);
+    expect(mock.state.rpcCalls[0]?.args.p_patch).toEqual({ avatar_url: null, avatar_ring: null });
+    const rows = onMembers.mock.calls[0]![0] as LiveMemberRow[];
+    const ai = rows.find((r) => r.id === 'a1000000-0000-4000-8000-000000000002')!;
+    expect(ai.avatar_url).toBeNull();
+    expect(ai.avatar_ring).toBeNull();
+  });
+
+  it('updateDisplayName도 같은 RPC로 내 행의 display_name을 저장한다', async () => {
+    const onMembers = vi.fn();
+    const c = await connectWith(onMembers);
+    const ok = await c!.updateDisplayName('새 호스트 이름');
+    expect(ok).toBe(true);
+    expect(mock.state.rpcCalls.find((x) => x.name === 'update_member_profile')).toEqual({
+      name: 'update_member_profile',
+      args: {
+        p_room_id: 'room-uuid-1',
+        p_member_id: 'a1000000-0000-4000-8000-000000000001',
+        p_patch: { display_name: '새 호스트 이름' },
+      },
+    });
+  });
+
+  it('DB에 없는 로컬 데모 멤버 id나 빈 이름은 RPC 없이 거부한다', async () => {
+    const c = await connectWith(vi.fn());
+    expect(await c!.updateMemberProfile('ai_pickle', { displayName: '루나' })).toBe(false);
+    expect(await c!.updateMemberProfile('a1000000-0000-4000-8000-000000000002', { displayName: '   ' })).toBe(false);
+    expect(mock.state.rpcCalls.filter((x) => x.name === 'update_member_profile')).toHaveLength(0);
+  });
+});
+
+describe('편집 권한 판정은 라이브 멤버 매핑과도 일치한다', () => {
+  it('호스트는 사람 참여자 다른 카드·AI 게스트 카드를 구분한다', () => {
+    const rows: LiveMemberRow[] = [
+      { id: 'a0000000-0000-4000-8000-000000000001', room_id: 'r', user_id: 'u1', role: 'human', display_name: '호스트', is_owner: true },
+      { id: 'a0000000-0000-4000-8000-000000000002', room_id: 'r', user_id: 'u2', role: 'human', display_name: '참여자', is_owner: false },
+      { id: 'a0000000-0000-4000-8000-000000000003', room_id: 'r', user_id: 'u3', role: 'ai', ai_kind: 'dialogue', display_name: 'AI 게스트', external: true },
+    ];
+    const members = rows.map(mapLiveMember);
+    const hostId = rows[0]!.id;
+    expect(canEditMember(members, hostId, rows[0]!.id)).toBe(true);
+    expect(canEditMember(members, hostId, rows[1]!.id)).toBe(false);
+    expect(canEditMember(members, hostId, rows[2]!.id)).toBe(true);
+    expect(canEditMember(members, rows[1]!.id, rows[2]!.id)).toBe(false);
+  });
+});

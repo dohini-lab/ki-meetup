@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { initRoomState, roomReducer } from '../../state/RoomContext';
+import { canEditMember, initRoomState, roomReducer } from '../../state/RoomContext';
 import {
   isRemoteMemberId,
   mapLiveMember,
@@ -268,25 +268,140 @@ describe('RoomContext 라이브 리듀서', () => {
     expect(state.messages[0]?.body).toBe('첫 메시지 (수정)');
   });
 
-  it('SYNC_MEMBERS는 DB의 새 참여자를 반영하고 내 아바타 꾸미기는 유지한다', () => {
+  it('SYNC_MEMBERS는 DB의 이름·아바타·링을 기준으로 반영한다 (DB가 비우면 링도 지워지고, 로컬 감정만 유지)', () => {
     const base = initRoomState(Date.parse('2026-12-20T07:00:00.000Z'));
     let state = roomReducer(base, {
       type: 'HYDRATE_LIVE',
       room: { ...base.room, id: 'room-live-1' },
       members: [
-        { id: 'member-1', kind: 'human', name: '김키위', color: '#2F8F83', avatarRing: 'gold' },
+        {
+          id: 'member-1',
+          kind: 'human',
+          name: '김키위',
+          color: '#2F8F83',
+          avatarUri: 'data:image/jpeg;base64,AAAA',
+          avatarRing: 'gold',
+          emotion: 'happy',
+        },
       ],
       messages: [],
       meId: 'member-1',
     });
+    // 다른 기기/호스트가 DB의 링과 아바타를 바꾸면 실시간 반영된다
     state = roomReducer(state, {
       type: 'SYNC_MEMBERS',
       members: [
-        { id: 'member-1', kind: 'human', name: '김키위', color: '#3F7FBF' },
+        {
+          id: 'member-1',
+          kind: 'human',
+          name: '김키위',
+          color: '#3F7FBF',
+          avatarUri: 'data:image/jpeg;base64,BBBB',
+          avatarRing: 'purple',
+        },
         { id: 'member-2', kind: 'human', name: '김키위 2', color: '#5D9C6B' },
       ],
     });
     expect(state.members.map((m) => m.name)).toEqual(['김키위', '김키위 2']);
-    expect(state.members[0]?.avatarRing).toBe('gold');
+    expect(state.members[0]?.avatarUri).toBe('data:image/jpeg;base64,BBBB');
+    expect(state.members[0]?.avatarRing).toBe('purple');
+    expect(state.members[0]?.emotion).toBe('happy'); // DB에 없는 감정은 로컬 유지
+
+    // DB에서 링·아바타를 비우면(기본 아바타 복원) 로컬에 남아 있지 않고 지워진다
+    state = roomReducer(state, {
+      type: 'SYNC_MEMBERS',
+      members: [{ id: 'member-1', kind: 'human', name: '김키위', color: '#3F7FBF' }],
+    });
+    expect(state.members[0]?.avatarUri).toBeUndefined();
+    expect(state.members[0]?.avatarRing).toBeUndefined();
+  });
+});
+
+describe('멤버 프로필 저장 · 카드 편집 권한 (호스트의 AI 게스트 꾸미기)', () => {
+  const base = initRoomState(Date.parse('2026-12-20T07:00:00.000Z'));
+  function liveState() {
+    return roomReducer(base, {
+      type: 'HYDRATE_LIVE',
+      room: { ...base.room, id: 'room-live-1' },
+      members: [
+        { id: 'u_host', kind: 'human', name: '호스트', color: '#2F8F83', isOwner: true },
+        { id: 'u_guest', kind: 'human', name: '참여자', color: '#5D9C6B' },
+        { id: 'ai_guest', kind: 'dialogue_ai', name: 'AI 게스트', color: '#3DBE9C', external: true },
+      ],
+      messages: [],
+      meId: 'u_host',
+    });
+  }
+
+  it('사람 카드는 본인만, AI 멤버 카드는 본인 또는 호스트만 편집할 수 있다', () => {
+    const members = liveState().members;
+    expect(canEditMember(members, 'u_host', 'u_host')).toBe(true);
+    expect(canEditMember(members, 'u_host', 'u_guest')).toBe(false); // 다른 사람 카드 클릭 불가
+    expect(canEditMember(members, 'u_host', 'ai_guest')).toBe(true); // 호스트는 AI 게스트를 꾸밀 수 있다
+    expect(canEditMember(members, 'u_guest', 'ai_guest')).toBe(false); // 손님은 AI 게스트를 꾸밀 수 없다
+    expect(canEditMember(members, 'ai_guest', 'ai_guest')).toBe(true); // AI 게스트 본인
+    expect(canEditMember(members, 'u_host', '없는멤버')).toBe(false);
+  });
+
+  it('호스트는 AI 게스트의 이름(공백 포함)·아바타·링을 바꿀 수 있고, 다른 사람 행은 리듀서가 거부한다', () => {
+    let state = liveState();
+    state = roomReducer(state, {
+      type: 'UPDATE_PROFILE',
+      memberId: 'ai_guest',
+      patch: { name: '키클 AI', avatarUri: 'data:image/jpeg;base64,AAAA', avatarRing: 'coral' },
+    });
+    const ai = state.members.find((m) => m.id === 'ai_guest');
+    expect(ai?.name).toBe('키클 AI');
+    expect(ai?.avatarUri).toBe('data:image/jpeg;base64,AAAA');
+    expect(ai?.avatarRing).toBe('coral');
+
+    // 공백이 있는 기본 이름 'AI 게스트'도 그대로 저장 가능
+    state = roomReducer(state, {
+      type: 'UPDATE_PROFILE',
+      memberId: 'ai_guest',
+      patch: { name: 'AI 게스트' },
+    });
+    expect(state.members.find((m) => m.id === 'ai_guest')?.name).toBe('AI 게스트');
+
+    // 다른 사람(사람 참여자) 행은 호스트라도 리듀서가 거부
+    state = roomReducer(state, {
+      type: 'UPDATE_PROFILE',
+      memberId: 'u_guest',
+      patch: { name: '멋대로' },
+    });
+    expect(state.members.find((m) => m.id === 'u_guest')?.name).toBe('참여자');
+  });
+
+  it('손님은 AI 게스트 행을 바꿀 수 없다 (호스트만 허용)', () => {
+    const state = roomReducer(liveState(), {
+      type: 'UPDATE_PROFILE',
+      memberId: 'u_guest',
+      patch: { name: '참여자' },
+    });
+    const asGuest = roomReducer(
+      { ...state, meId: 'u_guest' },
+      { type: 'UPDATE_PROFILE', memberId: 'ai_guest', patch: { name: '손님이 바꿈' } },
+    );
+    expect(asGuest.members.find((m) => m.id === 'ai_guest')?.name).toBe('AI 게스트');
+  });
+
+  it('mapLiveMember는 DB의 avatar_url·avatar_ring을 반영하고, 잘못된 링은 무시한다', () => {
+    const row: LiveMemberRow = {
+      id: '55555555-5555-4555-8555-555555555555',
+      room_id: '22222222-2222-4222-8222-222222222222',
+      user_id: '66666666-6666-4666-8666-666666666666',
+      role: 'ai',
+      ai_kind: 'dialogue',
+      display_name: '키클',
+      avatar_url: 'data:image/jpeg;base64,AAAA',
+      avatar_ring: 'coral',
+      external: true,
+    };
+    const member = mapLiveMember(row);
+    expect(member.kind).toBe('dialogue_ai');
+    expect(member.avatarUri).toBe('data:image/jpeg;base64,AAAA');
+    expect(member.avatarRing).toBe('coral');
+    expect(mapLiveMember({ ...row, avatar_ring: 'rainbow' }).avatarRing).toBeUndefined();
+    expect(mapLiveMember({ ...row, avatar_url: null, avatar_ring: null }).avatarUri).toBeUndefined();
   });
 });

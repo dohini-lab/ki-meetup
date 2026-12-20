@@ -248,6 +248,22 @@ function liveState(): RoomState {
 }
 
 describe('DOM 통합 1-1 — 라이브 방에서는 가짜 샘플 AI(루나·코코·모모 등)를 숨긴다', () => {
+  it('헤더 모드 배지는 로컬 데모(initialState)에서 LIVE가 아니라 DEMO로 표시된다', async () => {
+    mount(freshState());
+    await settle();
+    const badge = mustTid('mode_badge');
+    expect(badge.textContent).toBe(DICTIONARIES.ko.demo);
+    expect(badge.textContent).not.toContain(DICTIONARIES.ko.live);
+  });
+
+  it('실제 라이브 방(HYDRATE_LIVE · meId 있음)에서는 헤더 모드 배지가 LIVE로 표시된다', async () => {
+    mount(liveState());
+    await settle();
+    const badge = mustTid('mode_badge');
+    expect(badge.textContent).toBe(DICTIONARIES.ko.live);
+    expect(badge.textContent).not.toContain(DICTIONARIES.ko.demo);
+  });
+
   it('초대 모달의 입장 시뮬레이션 버튼과 참여자 관리의 샘플 카탈로그가 라이브 방에서는 보이지 않는다', async () => {
     mount(liveState());
     await settle();
