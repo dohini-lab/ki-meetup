@@ -187,3 +187,28 @@ browser_* tool unavailable: energy_exhausted (usage credits used up) -> verified
   deployed live room verify-dom-mxvr9049 (deleted after): host=deployed bundle anon session; REST guests 검증손님(human)/검증AI(ai); click -> gone 10.9ms (modal+home), DB room_members Host/검증AI after 1.5s still gone; AI kick -> gone 8.7ms, DB Host only; reopen -> kicked cards absent; room deleted (left 0)
   live RPC verify-kick-mxvr6y1w (deleted after): kick_room_member 200 true in 189ms; non-owner NOT_ROOM_OWNER; host self CANNOT_KICK_OWNER
 kiwi-live untouched
+
+=== 2026-12-20 20:40–20:44 KST — iOS 홈 화면 웹앱(PWA) 노치 상단바 고정 ===
+$ npx tsc --noEmit
+tsc exit: 0
+$ npx vitest run
+Test Files  30 passed (30)
+     Tests  292 passed (292)   # 신규: viewportLock.test.ts (4) · PwaSafeArea.integration.test.tsx (6)
+$ CI=1 npx expo export --platform web --max-workers 1
+Web Bundled 17354ms index.ts (343 modules)
+_expo/static/js/web/index-c8bdf79db7ca9ca82626a2bf7b48e1f9.js (282KB)
+_expo/static/js/web/index-eb1acd1953725b0c4b633cfd0548ba0c.js (709KB)
+index.html (3.1KB)  → 100dvh / env(safe-area-inset-top) / overflow-y:auto 규칙 포함
+$ git push origin main
+9631e77..39b6b17  main -> main
+$ git push origin gh-pages
+62bc143..5b09a60  gh-pages -> gh-pages
+$ gh api repos/dohini-lab/ki-meetup/pages/builds/latest
+status=built commit=5b09a6090ebe2363ec24c391f5cdd7474952b378 updated_at=2026-12-20T11:41:44Z
+$ curl https://dohini-lab.github.io/ki-meetup/?demo=1
+200 · index-eb1acd1953725b0c4b633cfd0548ba0c.js 참조 · 100dvh/safe-area 규칙 6건 검출
+$ node scratch/pwa-verify.mjs  (배포 번들 happy-dom 390x844, ?demo=1&v=pwanotch1)
+visibilitychange(visible) -> calls: [[0,0]]  pageshow -> [[0,0]]  focus -> [[0,0]]
+app_bar flexShrink=0 · tab_bar flexShrink=0 · tab_content flexGrow=1 minHeight=0 · composer dock flexShrink=0
+$ 원격 Chrome 실브라우저 (배포 URL ?demo=1, 390x844 iframe)
+app_bar top 0 bottom 51 flexShrink 0 paddingTop 0px(env=0) · tab_bar top 51 bottom 103 · tab_content top 103 bottom 844 flexGrow 1 flexBasis 0% minHeight 0 overflowY auto · scrollW 390 = clientW 390
