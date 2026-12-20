@@ -141,4 +141,14 @@ describe('4개 언어 i18n (ko · en · ja · es)', () => {
     expect(ko.revenueNote).toContain('0원');
     expect(ko.nicknameRule).toContain('20포인트');
   });
+
+  it('홈의 번역 스위치 라벨은 4개 언어 모두 "채팅 번역" (UI 언어 전환과 혼동하지 않게)', () => {
+    expect(ko.translateToggle).toBe('채팅 번역');
+    expect(DICTIONARIES.en.translateToggle).toBe('Chat Translation');
+    expect(DICTIONARIES.ja.translateToggle).toBe('チャット翻訳');
+    expect(DICTIONARIES.es.translateToggle).toBe('Traducción de chat');
+    for (const locale of LOCALES) {
+      expect(DICTIONARIES[locale].translateToggle).not.toContain('실시간');
+    }
+  });
 });
