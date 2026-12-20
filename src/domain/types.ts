@@ -1,0 +1,100 @@
+/**
+ * Ki-Meetup 1차 MVP 공용 타입.
+ * Supabase 테이블(rooms / room_members / messages / artifacts / invites)과 1:1로 맞춘다.
+ */
+
+export type Locale = 'ko' | 'en' | 'ja' | 'es';
+
+/** room_members.role — 사람 · 대화 AI · 도구 AI */
+export type MemberRole = 'human' | 'dialogue_ai' | 'tool_ai';
+
+export type EmotionId = 'happy' | 'thinking' | 'fire' | 'laugh' | 'touched' | 'sleepy';
+
+/** 답변 길이 선택 — 절약형(한 줄로 짧게) / 일반형(보통 길이) */
+export type ReplyLength = 'concise' | 'normal';
+
+export type FontId = 'noto' | 'pretendard' | 'nanum' | 'jua' | 'montserrat';
+
+export interface Member {
+  id: string;
+  kind: MemberRole;
+  name: string;
+  /** 아바타(이모지 기반 프리셋) */
+  avatar: string;
+  color: string;
+  bio: string;
+  emotion?: EmotionId;
+  isOwner?: boolean;
+  /** AI가 주로 쓰는 언어 (번역 데모용) */
+  language?: Locale;
+  /** 도구 AI 전용: 실행 1회당 차감 크레딧. 대화 AI·사람은 undefined */
+  creditsPerRun?: number;
+  /** 외부 AI 초대 URL로 합류한 멤버 */
+  external?: boolean;
+}
+
+export type MessageTranslations = Partial<Record<Locale, string>>;
+
+export interface Message {
+  id: string;
+  roomId: string;
+  memberId: string;
+  body: string;
+  originalLang: Locale;
+  /** 원문은 그대로 두고 번역은 부가 레이어로만 저장 (실패 시 원문 표시) */
+  translations?: MessageTranslations;
+  emotion?: EmotionId;
+  mentionedIds?: string[];
+  artifactId?: string;
+  createdAt: string;
+  /** 멘션 규칙으로 계산된 응답 대상 (로컬 데모 표시용) */
+  responderIds?: string[];
+  respondMode?: 'targeted' | 'all' | 'natural' | 'none';
+}
+
+export type ArtifactKind = 'html' | 'mini_app' | 'file';
+
+export interface Artifact {
+  id: string;
+  roomId: string;
+  messageId?: string;
+  createdByMemberId: string;
+  title: string;
+  kind: ArtifactKind;
+  /** 샌드박스에서 실행할 코드 (HTML) */
+  code: string;
+  runCount: number;
+  saved: boolean;
+  createdAt: string;
+  /** 브릿지(saveResult)로 저장된 결과 JSON */
+  savedResult?: string;
+}
+
+export type BackgroundSource = 'default' | 'custom';
+
+export interface BackgroundSettings {
+  source: BackgroundSource;
+  customUri?: string;
+  /** 0.5 ~ 1.3 (1 = 원본 밝기) */
+  brightness: number;
+  /** 0 ~ 0.7 (어두운 오버레이) */
+  overlay: number;
+  fontId: FontId;
+}
+
+export interface Room {
+  id: string;
+  title: string;
+  ownerId: string;
+  /** 72시간 무료 체험 카운팅 기준 시각 (Supabase rooms.room_created_at) */
+  room_created_at: string;
+  inviteCode: string;
+  aiInviteToken: string;
+  aiInviteTokenRevoked: boolean;
+  aiInviteTokenUses: number;
+  language: Locale | 'auto';
+  translateEnabled: boolean;
+  /** 답변 길이 설정 (절약형 · 일반형) */
+  replyLength: ReplyLength;
+  background: BackgroundSettings;
+}

@@ -1,0 +1,479 @@
+-- ============================================================================
+-- Ki-Meetup 1차 MVP · Supabase schema + Row Level Security
+-- 기준 스펙: work/ki-meetup-pricing-spec.md (2026-12-20 확정)
+--
+-- 보안 원칙
+--  1) 클라이언트 앱에는 EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_ANON_KEY 만 둔다.
+--  2) service_role 키는 절대 앱 번들·클라이언트 환경변수에 넣지 않고
+--     Supabase Edge Function(서버) 환경변수로만 쓴다. (supabase/functions/ai-proxy)
+--  3) 모든 테이블은 RLS 활성화. anon 역할은 직접 접근 불가, authenticated만 정책에 따라 허용.
+--  4) AI가 만든 결과물(artifacts)은 클라이언트에서 직접 실행하지 않고
+--     격리 샌드박스(iframe sandbox="allow-scripts" / WebView)에서만 실행한다.
+-- ============================================================================
+
+create extension if not exists "pgcrypto";
+
+-- ---------------------------------------------------------------------------
+-- 1. profiles — 사용자 프로필
+-- ---------------------------------------------------------------------------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  nickname text not null check (char_length(nickname) between 1 and 30),
+  avatar_url text,
+  bio text not null default '' check (char_length(bio) <= 60),
+  locale text not null default 'ko' check (locale in ('ko', 'en', 'ja', 'es')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 2. rooms — 합방 방. room_created_at 이 72시간 무료 체험 카운팅 기준!
+-- ---------------------------------------------------------------------------
+create table if not exists public.rooms (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users (id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 80),
+  room_created_at timestamptz not null default now(),
+  free_trial_hours int not null default 72 check (free_trial_hours = 72),
+  plan text not null default 'free' check (plan in ('free', 'pro')),
+  room_language text not null default 'auto'
+    check (room_language in ('auto', 'ko', 'en', 'ja', 'es')),
+  translate_enabled boolean not null default false,
+  background jsonb not null default
+    '{"source":"default","fontId":"noto","brightness":1,"overlay":0}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+comment on column public.rooms.room_created_at is
+  '72시간 무료 체험 시작 시각. 만료 = room_created_at + interval ''72 hours''. 기존 대화는 읽기 전용으로 유지.';
+
+-- ---------------------------------------------------------------------------
+-- 3. room_members — 사람 / 대화 AI(dialogue_ai) / 도구 AI(tool_ai)
+--    · 대화 AI 3명까지 무료, 4명째부터 유료(plan <> 'free')
+--    · 도구 AI는 대화 인원 수에 포함하지 않고 실행 1회당 credits_per_run 차감
+-- ---------------------------------------------------------------------------
+create table if not exists public.room_members (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid not null references public.rooms (id) on delete cascade,
+  user_id uuid references auth.users (id) on delete set null,
+  role text not null check (role in ('human', 'dialogue_ai', 'tool_ai')),
+  display_name text not null check (char_length(display_name) between 1 and 40),
+  avatar_url text,
+  ai_provider text,
+  ai_model text,
+  credits_per_run int check (credits_per_run is null or credits_per_run between 0 and 1000),
+  is_owner boolean not null default false,
+  external boolean not null default false,
+  joined_at timestamptz not null default now(),
+  constraint room_members_identity_chk check (
+    (role = 'human' and user_id is not null and credits_per_run is null)
+    or (role = 'dialogue_ai' and user_id is null and credits_per_run is null)
+    or (role = 'tool_ai' and user_id is null and credits_per_run is not null)
+  )
+);
+
+create unique index if not exists room_members_human_unique
+  on public.room_members (room_id, user_id) where role = 'human';
+create unique index if not exists room_members_id_room_unique
+  on public.room_members (id, room_id);
+create index if not exists room_members_room_idx on public.room_members (room_id);
+
+-- 대화 AI 4명째 차단 (무료 방) — 도구 AI는 인원 제외
+create or replace function public.enforce_dialogue_ai_limit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_plan text;
+  v_count int;
+begin
+  if new.role <> 'dialogue_ai' then
+    return new;
+  end if;
+
+  select r.plan into v_plan from public.rooms r where r.id = new.room_id for update;
+  select count(*) into v_count
+    from public.room_members m
+   where m.room_id = new.room_id and m.role = 'dialogue_ai';
+
+  if v_plan = 'free' and v_count >= 3 then
+    raise exception 'DIALOGUE_AI_LIMIT: free rooms allow up to 3 dialogue AIs (4th requires a paid plan)'
+      using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_room_members_dialogue_ai_limit on public.room_members;
+create trigger trg_room_members_dialogue_ai_limit
+  before insert on public.room_members
+  for each row execute function public.enforce_dialogue_ai_limit();
+
+-- 방 생성 시 방장을 human 멤버로 자동 등록
+create or replace function public.add_room_owner_member()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_name text;
+begin
+  select coalesce(nullif(p.nickname, ''), 'owner') into v_name
+    from public.profiles p where p.id = new.owner_id;
+  insert into public.room_members (room_id, user_id, role, display_name, is_owner)
+  values (new.id, new.owner_id, 'human', coalesce(v_name, 'owner'), true)
+  on conflict do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_rooms_add_owner_member on public.rooms;
+create trigger trg_rooms_add_owner_member
+  after insert on public.rooms
+  for each row execute function public.add_room_owner_member();
+
+-- ---------------------------------------------------------------------------
+-- 4. messages — 원문(original_lang) 보존, 번역은 translations(jsonb) 부가 레이어
+-- ---------------------------------------------------------------------------
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid not null references public.rooms (id) on delete cascade,
+  member_id uuid not null,
+  sender_kind text not null check (sender_kind in ('human', 'dialogue_ai', 'tool_ai')),
+  body text not null check (char_length(body) between 1 and 4000),
+  original_lang text not null check (original_lang in ('ko', 'en', 'ja', 'es')),
+  translations jsonb not null default '{}'::jsonb,
+  emotion text check (emotion is null or emotion in
+    ('happy', 'thinking', 'fire', 'laugh', 'touched', 'sleepy')),
+  mentioned_member_ids uuid[] not null default '{}',
+  artifact_id uuid,
+  created_at timestamptz not null default now(),
+  constraint messages_member_room_fk
+    foreign key (member_id, room_id)
+    references public.room_members (id, room_id) on delete cascade
+);
+create index if not exists messages_room_created_idx on public.messages (room_id, created_at);
+
+-- 72시간 무료 체험이 끝난 무료 방은 읽기 전용 (새 메시지 차단)
+create or replace function public.enforce_message_room_state()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_created timestamptz;
+  v_plan text;
+begin
+  select r.room_created_at, r.plan into v_created, v_plan
+    from public.rooms r where r.id = new.room_id;
+  if v_plan = 'free' and now() >= v_created + interval '72 hours' then
+    raise exception 'ROOM_READ_ONLY: 72-hour free trial ended; subscribe to continue'
+      using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_messages_room_state on public.messages;
+create trigger trg_messages_room_state
+  before insert on public.messages
+  for each row execute function public.enforce_message_room_state();
+
+-- ---------------------------------------------------------------------------
+-- 5. artifacts — AI가 만든 IT 결과물 (샌드박스 실행용 코드 / 비공개 파일 경로)
+-- ---------------------------------------------------------------------------
+create table if not exists public.artifacts (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid not null references public.rooms (id) on delete cascade,
+  message_id uuid references public.messages (id) on delete set null,
+  created_by_member_id uuid references public.room_members (id) on delete set null,
+  title text not null check (char_length(title) between 1 and 120),
+  kind text not null default 'html'
+    check (kind in ('html', 'mini_app', 'file', 'image', 'video', 'code')),
+  code text,
+  file_path text,
+  mime_type text,
+  size_bytes int check (size_bytes is null or size_bytes <= 104857600),
+  run_count int not null default 0 check (run_count >= 0),
+  saved boolean not null default false,
+  saved_result jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists artifacts_room_idx on public.artifacts (room_id, created_at);
+
+-- ---------------------------------------------------------------------------
+-- 6. invites — 사람 초대 링크 / 외부 AI 전용 일회성 초대 토큰
+--    · 평문 토큰은 저장하지 않고 SHA-256 해시(token_hash)만 보관
+--    · URL: https://<host>/r/{code}  ·  외부 AI: https://<host>/r/{code}?as=ai&token=<token>
+-- ---------------------------------------------------------------------------
+create table if not exists public.invites (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid not null references public.rooms (id) on delete cascade,
+  code text not null unique,
+  kind text not null default 'human' check (kind in ('human', 'external_ai')),
+  token_hash text,
+  created_by uuid not null references auth.users (id) on delete cascade,
+  expires_at timestamptz not null default (now() + interval '24 hours'),
+  max_uses int not null default 1 check (max_uses between 1 and 1000),
+  use_count int not null default 0 check (use_count >= 0),
+  revoked_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint invites_token_chk check (
+    (kind = 'human' and token_hash is null)
+    or (kind = 'external_ai' and token_hash is not null)
+  )
+);
+create index if not exists invites_room_idx on public.invites (room_id);
+
+-- ---------------------------------------------------------------------------
+-- 7. 권한 helper (SECURITY DEFINER)
+-- ---------------------------------------------------------------------------
+create or replace function public.is_room_member(p_room_id uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.room_members m
+    where m.room_id = p_room_id
+      and m.user_id = auth.uid()
+      and m.role = 'human'
+  );
+$$;
+
+create or replace function public.is_room_owner(p_room_id uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.rooms r
+    where r.id = p_room_id and r.owner_id = auth.uid()
+  );
+$$;
+
+-- 요금·72시간 카운팅 조회 (앱의 pricing.ts 와 동일 규칙)
+create or replace function public.room_pricing_status(p_room_id uuid)
+returns table (
+  room_created_at timestamptz,
+  expires_at timestamptz,
+  remaining_seconds int,
+  expired boolean,
+  read_only boolean,
+  dialogue_ai_count int,
+  free_dialogue_ai_limit int,
+  requires_paid_for_more_ai boolean,
+  tool_ai_count int,
+  room_plan text
+)
+language sql stable security definer set search_path = public
+as $$
+  select
+    r.room_created_at,
+    r.room_created_at + interval '72 hours' as expires_at,
+    greatest(0, floor(extract(epoch from
+      (r.room_created_at + interval '72 hours' - now()))))::int as remaining_seconds,
+    now() >= r.room_created_at + interval '72 hours' as expired,
+    (r.plan = 'free' and now() >= r.room_created_at + interval '72 hours') as read_only,
+    (select count(*)::int from public.room_members m
+      where m.room_id = r.id and m.role = 'dialogue_ai') as dialogue_ai_count,
+    3 as free_dialogue_ai_limit,
+    (select count(*) >= 3 from public.room_members m
+      where m.room_id = r.id and m.role = 'dialogue_ai') as requires_paid_for_more_ai,
+    (select count(*)::int from public.room_members m
+      where m.room_id = r.id and m.role = 'tool_ai') as tool_ai_count,
+    r.plan as room_plan
+  from public.rooms r
+  where r.id = p_room_id
+    and (r.owner_id = auth.uid() or public.is_room_member(r.id));
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 8. Row Level Security
+-- ---------------------------------------------------------------------------
+alter table public.profiles enable row level security;
+alter table public.rooms enable row level security;
+alter table public.room_members enable row level security;
+alter table public.messages enable row level security;
+alter table public.artifacts enable row level security;
+alter table public.invites enable row level security;
+
+-- anon(비로그인)은 어떤 테이블도 직접 접근할 수 없다
+revoke all on all tables in schema public from anon;
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant execute on function public.is_room_member(uuid) to authenticated;
+grant execute on function public.is_room_owner(uuid) to authenticated;
+grant execute on function public.room_pricing_status(uuid) to authenticated;
+
+-- profiles: 본인만 읽기/쓰기
+drop policy if exists profiles_select_own on public.profiles;
+create policy profiles_select_own on public.profiles
+  for select to authenticated using (id = auth.uid());
+
+drop policy if exists profiles_insert_own on public.profiles;
+create policy profiles_insert_own on public.profiles
+  for insert to authenticated with check (id = auth.uid());
+
+drop policy if exists profiles_update_own on public.profiles;
+create policy profiles_update_own on public.profiles
+  for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+
+-- rooms: 멤버(또는 방장)만 조회, 방장만 생성/수정/삭제
+drop policy if exists rooms_select_member on public.rooms;
+create policy rooms_select_member on public.rooms
+  for select to authenticated
+  using (owner_id = auth.uid() or public.is_room_member(id));
+
+drop policy if exists rooms_insert_owner on public.rooms;
+create policy rooms_insert_owner on public.rooms
+  for insert to authenticated with check (owner_id = auth.uid());
+
+drop policy if exists rooms_update_owner on public.rooms;
+create policy rooms_update_owner on public.rooms
+  for update to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+drop policy if exists rooms_delete_owner on public.rooms;
+create policy rooms_delete_owner on public.rooms
+  for delete to authenticated using (owner_id = auth.uid());
+
+-- room_members: 방 멤버(또는 본인)만 조회. 추가는 방장만(사람은 본인 행만), 수정은 방장/본인, 삭제는 방장/본인 탈퇴
+drop policy if exists room_members_select on public.room_members;
+create policy room_members_select on public.room_members
+  for select to authenticated
+  using (user_id = auth.uid() or public.is_room_member(room_id));
+
+drop policy if exists room_members_insert_owner on public.room_members;
+create policy room_members_insert_owner on public.room_members
+  for insert to authenticated
+  with check (
+    public.is_room_owner(room_id)
+    and (role <> 'human' or user_id = auth.uid())
+  );
+
+drop policy if exists room_members_update_owner_or_self on public.room_members;
+create policy room_members_update_owner_or_self on public.room_members
+  for update to authenticated
+  using (public.is_room_owner(room_id) or user_id = auth.uid())
+  with check (public.is_room_owner(room_id) or user_id = auth.uid());
+
+drop policy if exists room_members_delete_owner_or_self on public.room_members;
+create policy room_members_delete_owner_or_self on public.room_members
+  for delete to authenticated
+  using (
+    public.is_room_owner(room_id)
+    or (user_id = auth.uid() and role = 'human' and is_owner = false)
+  );
+
+-- messages: 방 멤버만 조회. INSERT는 방 멤버인 사람이 자기 human member_id로만.
+--           AI 메시지는 Edge Function(service_role)에서만 기록한다 (트리거가 72시간 제한 재검증).
+drop policy if exists messages_select_member on public.messages;
+create policy messages_select_member on public.messages
+  for select to authenticated using (public.is_room_member(room_id));
+
+drop policy if exists messages_insert_member on public.messages;
+create policy messages_insert_member on public.messages
+  for insert to authenticated
+  with check (
+    public.is_room_member(room_id)
+    and sender_kind = 'human'
+    and exists (
+      select 1 from public.room_members m
+      where m.id = messages.member_id
+        and m.room_id = messages.room_id
+        and m.role = 'human'
+        and m.user_id = auth.uid()
+    )
+  );
+
+-- artifacts: 방 멤버만 조회/등록/수정 (실제 실행은 클라이언트 샌드박스에서만)
+drop policy if exists artifacts_select_member on public.artifacts;
+create policy artifacts_select_member on public.artifacts
+  for select to authenticated using (public.is_room_member(room_id));
+
+drop policy if exists artifacts_insert_member on public.artifacts;
+create policy artifacts_insert_member on public.artifacts
+  for insert to authenticated
+  with check (
+    public.is_room_member(room_id)
+    and (
+      created_by_member_id is null
+      or exists (
+        select 1 from public.room_members m
+        where m.id = artifacts.created_by_member_id
+          and m.room_id = artifacts.room_id
+      )
+    )
+  );
+
+drop policy if exists artifacts_update_member on public.artifacts;
+create policy artifacts_update_member on public.artifacts
+  for update to authenticated
+  using (public.is_room_member(room_id))
+  with check (public.is_room_member(room_id));
+
+-- invites: 초대 코드/토큰 해시는 방장만 조회·발급·폐기.
+--          손님(비멤버)의 초대 수락은 Edge Function(redeem-invite, service_role)에서만 처리한다.
+drop policy if exists invites_select_owner on public.invites;
+create policy invites_select_owner on public.invites
+  for select to authenticated using (public.is_room_owner(room_id));
+
+drop policy if exists invites_insert_owner on public.invites;
+create policy invites_insert_owner on public.invites
+  for insert to authenticated
+  with check (public.is_room_owner(room_id) and created_by = auth.uid());
+
+drop policy if exists invites_update_owner on public.invites;
+create policy invites_update_owner on public.invites
+  for update to authenticated
+  using (public.is_room_owner(room_id))
+  with check (public.is_room_owner(room_id));
+
+drop policy if exists invites_delete_owner on public.invites;
+create policy invites_delete_owner on public.invites
+  for delete to authenticated using (public.is_room_owner(room_id));
+
+-- ---------------------------------------------------------------------------
+-- 9. Storage (비공개 버킷 + 서명 URL 조회)
+--    · 아바타: {auth.uid()}/avatar/{uuid}  (최대 5MB)
+--    · 방 배경: {room_id}/{uuid}           (최대 10MB)
+--    · 결과물 파일: {room_id}/{uuid}        (최대 100MB)
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('avatars', 'avatars', false, 5242880, array['image/jpeg', 'image/png', 'image/webp', 'image/heic']),
+  ('room-backgrounds', 'room-backgrounds', false, 10485760, array['image/jpeg', 'image/png', 'image/webp', 'image/heic']),
+  ('artifacts', 'artifacts', false, 104857600, null)
+on conflict (id) do nothing;
+
+drop policy if exists avatars_own_all on storage.objects;
+create policy avatars_own_all on storage.objects
+  for all to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists room_backgrounds_member on storage.objects;
+create policy room_backgrounds_member on storage.objects
+  for all to authenticated
+  using (
+    bucket_id = 'room-backgrounds'
+    and public.is_room_member(((storage.foldername(name))[1])::uuid)
+  )
+  with check (
+    bucket_id = 'room-backgrounds'
+    and public.is_room_member(((storage.foldername(name))[1])::uuid)
+  );
+
+drop policy if exists artifacts_member on storage.objects;
+create policy artifacts_member on storage.objects
+  for all to authenticated
+  using (
+    bucket_id = 'artifacts'
+    and public.is_room_member(((storage.foldername(name))[1])::uuid)
+  )
+  with check (
+    bucket_id = 'artifacts'
+    and public.is_room_member(((storage.foldername(name))[1])::uuid)
+  );

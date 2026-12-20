@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+
+import { DICTIONARIES, ko, LOCALES, LOCALE_NAMES } from '../../i18n/locales';
+import { normalizeLocale, interpolate } from '../../i18n';
+
+describe('4개 언어 i18n (ko · en · ja · es)', () => {
+  it('지원 언어는 4개이며 이름이 있다', () => {
+    expect(LOCALES).toEqual(['ko', 'en', 'ja', 'es']);
+    for (const locale of LOCALES) {
+      expect(LOCALE_NAMES[locale].length).toBeGreaterThan(0);
+    }
+  });
+
+  it('모든 언어가 한국어와 같은 키를 빠짐없이, 빈 문자열 없이 갖고 있다', () => {
+    const baseKeys = Object.keys(ko).sort();
+    for (const locale of LOCALES) {
+      const dict = DICTIONARIES[locale];
+      expect(Object.keys(dict).sort()).toEqual(baseKeys);
+      for (const key of baseKeys) {
+        expect(String(dict[key as keyof typeof ko]).trim().length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('B 시안 하단 자막은 4개 언어 확정 문안과 일치한다', () => {
+    expect(ko.subtitle).toBe('사람과 AI가 한 방에서 바로 대화하고 실행합니다');
+    expect(DICTIONARIES.en.subtitle).toBe('Humans and AIs chat, create, and run results in one room');
+    expect(DICTIONARIES.ja.subtitle).toBe('人とAIがひとつの部屋で会話してそのまま実行します');
+    expect(DICTIONARIES.es.subtitle).toBe('Personas e IAs conversan y ejecutan ideas en una misma sala');
+  });
+
+  it('감정 6종 라벨 키가 4개 언어 모두 존재한다', () => {
+    const emotionKeys = [
+      'emotion_happy',
+      'emotion_thinking',
+      'emotion_fire',
+      'emotion_laugh',
+      'emotion_touched',
+      'emotion_sleepy',
+    ] as const;
+    for (const locale of LOCALES) {
+      for (const key of emotionKeys) {
+        expect(DICTIONARIES[locale][key].length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('기기 언어 정규화: 미지원 언어는 영어로 fallback', () => {
+    expect(normalizeLocale('ko-KR')).toBe('ko');
+    expect(normalizeLocale('ja_JP')).toBe('ja');
+    expect(normalizeLocale('es-419')).toBe('es');
+    expect(normalizeLocale('en-US')).toBe('en');
+    expect(normalizeLocale('fr-FR')).toBe('en');
+    expect(normalizeLocale('zh-CN')).toBe('en');
+    expect(normalizeLocale(null)).toBe('en');
+    expect(normalizeLocale(undefined)).toBe('en');
+  });
+
+  it('문자열 보간: {name} 치환, 없는 값은 그대로', () => {
+    expect(interpolate('{h}시간 {m}분 남음', { h: 21, m: 5 })).toBe('21시간 5분 남음');
+    expect(interpolate('{a} + {b}', { a: 1 })).toBe('1 + {b}');
+    expect(interpolate('그대로')).toBe('그대로');
+  });
+
+  it('확정 문안 키 확인: 요금·72시간·닉네임 안내', () => {
+    expect(ko.specFreeBody).toContain('72시간');
+    expect(ko.specFreeBody).toContain('3명');
+    expect(ko.bannerAi4).toContain('4명째');
+    expect(ko.bannerToolCredit).toContain('크레딧');
+    expect(ko.paymentNotConnected).toContain('초기비용 0원');
+    expect(ko.revenueNote).toContain('0원');
+    expect(ko.nicknameRule).toContain('20포인트');
+  });
+});

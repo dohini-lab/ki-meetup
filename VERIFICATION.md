@@ -1,0 +1,71 @@
+# Ki-Meetup 1차 MVP — 검증 기록 (2026-12-20 KST)
+
+원본 실행 로그: `verification-log-2026-12-20.txt`
+
+## 환경
+- 시스템에 `node`/`npm`이 설치되어 있지 않아 **portable Node.js v26.15.1** (npm 11.21.3)을 `scratch/kimeet/node/`에 내려받아 PATH에 추가해 사용했다.
+- 의존성: Expo `~58.1.4` · React `19.3.0` · React Native `0.88.2` · TypeScript `~6.0.3` · react-native-web · expo-font · expo-image-picker · expo-clipboard · react-native-webview · vitest 4 · happy-dom 21 (DOM 인터랙션 통합 테스트용 devDependency).
+
+## 실행 결과 (최종)
+| 검증 | 명령 | 결과 |
+|---|---|---|
+| TypeScript 컴파일 | `npx tsc --noEmit` | ✅ 통과 (exit 0, 오류 0) |
+| 유닛·통합·스모크 테스트 | `npx vitest run` | ✅ **12개 파일 · 109개 테스트 전부 통과** (exit 0) |
+| 웹 번들 빌드 | `CI=1 npx expo export --platform web --max-workers 1` | ✅ 성공 — 286 modules, web bundle 628,244 bytes, `dist/` 22MB, 폰트 5종(약 21MB)·B 베이스 배경(730KB) 에셋 포함 |
+| DOM 인터랙션 통합 | `src/screens/__tests__/App.integration.test.tsx` (happy-dom + React DOM + react-native-web) | ✅ 모달 열기/닫기·클릭·입력·Switch·샌드박스 iframe 브릿지까지 실제 이벤트로 10개 시나리오 통과 |
+
+### 테스트 파일별 (109개)
+- `supabaseConfig.test.ts` (5) — 클라이언트 anon key 전용, 서비스 키 이름 미포함, schema.sql의 RLS·트리거·72시간·3명·토큰 해시 규칙, Edge Function의 서버 전용 키·입출력 토큰 캡
+- `scenarios.integration.test.ts` (9) — 도메인+리듀서 통합 시나리오: 방 개설→URL 초대→외부 AI 1~3명 무료→4명째 유료 차단·토큰 폐기/재발급, 도구 AI 인원 제외, 72시간 만료 경계·읽기 전용, 닉네임 20pt 경계, 4개 언어 i18n, 배경·폰트 5종 전환, `@멘션` 라우팅·샌드박스 실행/CSP
+- `i18n.test.ts` (7) — 4개 언어 키 완전성, B 시안 하단 자막 확정 문안, 감정 6종, 기기 언어 정규화·영어 fallback, 보간
+- `replyLength.test.ts` (12) — **답변 길이(절약형 256토큰 / 일반형 1200토큰)**: 정규화·지시문·max_tokens 분기, 4개 언어×2길이 로컬 데모 응답 생성(절약형 한 줄·일반형 더 긴 응답), 상태 SET/TOGGLE·데모 초기화 유지, 응답 대상별 데모 응답 생성·메시지 id 충돌 방지, 4개 언어 라벨, `ai-proxy` 정적 검증
+- `MainScreen.smoke.test.tsx` (5) — react-native-web SSR 스모크 (ko 기본, 번역 OFF/ON, 만료 읽기 전용, ko/en/ja/es)
+- `mentions.test.ts` (13) — `@` 자동완성 쿼리·후보·치환, `@전체`/지목 AI만/사람만/도구 AI/없는 이름, AI 자동 턴 최대 3턴
+- `nickname.test.ts` (11) — 한글 2pt·영문/숫자 1pt·최소 2pt·최대 20pt, 한글 10자/영문 20자 경계, 혼합 가중치, 허용 문자, 금칙어, 잔여 포인트
+- `roomState.test.ts` (11) — 리듀서 수준 정책 검증(4번째 대화 AI 차단·제거 후 추가, 도구 AI 추가, 만료 후 메시지 차단, 프로필 검증, 배경/폰트/토큰/결과물/데모 초기화)
+- `pricing.test.ts` (15) — `room_created_at` + 72시간 카운팅, 24h/1h 배너 경계, 만료·읽기 전용, 음수 방지, 대화 AI 3명 무료/4명째 유료, 도구 AI 인원 제외·크레딧
+- `fonts.test.ts` (6) — OFL 1.1 폰트 5종 메타·지원 언어 배지·미지원 경고·기본값 Noto
+- `translation.test.ts` (5) — 토글 OFF 기본, 같은 언어 스킵, 원문+번역 동시, 캐시, 번역 없을 때 원문만
+- `App.integration.test.tsx` (10) — **실제 DOM 클릭/입력 통합**:
+  1. URL 초대 링크 + 외부 AI 입장 3명 무료 → 4명째 유료 안내 차단(실패 시 토큰 사용 횟수 미증가)
+  2. 참여자 관리 — 4번째 대화 AI 유료 안내 차단, 도구 AI 추가 시 대화 AI 3명 유지·크레딧 표시
+  3. 설정의 데모 시간 시뮬레이션 — 만료→읽기 전용/입력창 잠금, 방금 개설→72시간, 23시간 배너
+  4. 프로필 편집 — 닉네임 20pt 경계(한글 10자 통과, 11자 차단, 1pt 차단, 혼합 20pt, 영문 20자 저장)
+  5. 4개 언어 i18n 즉시 전환(placeholder 포함) + 번역 토글 ON/OFF
+  6. 배경 편집 — 폰트 5종 전환, 미지원 언어 경고(ko/ja), 사진 선택→기본 B 시안 복원
+  7. `@멘션` 자동완성·라우팅 미리보기·전송, 샌드박스 iframe `sandbox="allow-scripts"`·CSP·허용 브릿지(ready/resize/saveResult만)·출처 검증·높이 보정·재실행 횟수·저장 로그 유지
+  8. 답변 길이(절약형/일반형) — 입력창 상단 토글·설정 전환, 로컬 데모 응답이 선택한 길이로 생성
+
+## 이번 테스트에서 발견·수정한 버그
+1. **외부 AI 입장 차단 시 일회성 토큰 사용 횟수가 증가하던 문제** (`src/modals/InviteModal.tsx`) — 실제로 입장(`addMember` 성공)한 경우에만 `CONSUME_AI_TOKEN`을 디스패치하도록 수정.
+2. **샌드박스 로그 초기화·실행 횟수 누락** (`src/modals/SandboxModal.tsx`) — `artifact` 객체가 실행/저장마다 새로 만들어질 때마다 effect가 재실행되어 `saveResult` 직후 브릿지 로그가 지워지고, 닫았다 다시 열어도 `runCount`가 증가하지 않던 문제. `visible`의 열림 전환 시점에만 실행 횟수 증가·로그 초기화를 하도록 수정.
+3. **새 메시지 id가 데모 메시지(`msg_1`~`msg_5`)와 충돌하던 문제** (`src/state/RoomContext.tsx`) — `initRoomState`의 `seq`를 기존 메시지 최대 번호(5)에서 시작해 새 메시지가 `msg_6`부터 부여되도록 수정(React key 중복 경고 제거).
+4. 테스트 안정성을 위한 소규모 정리: 초대 URL·외부 AI 멤버 생성 순수 함수 분리(`src/domain/invite.ts`), `testID` 추가(`open_members`, `modal_close`).
+
+## 절약형 안내 문구 확정 반영 후 재검증 (2026-12-20 15:06–15:07 UTC)
+- `src/i18n/locales.ts`의 `replyLengthConciseHint`·`replyLengthNote`를 김키위님 확정 문구로 교체: ko `"절약형은 한 줄로 핵심만 짧게 대답해 토큰을 약 20~35% 아낄 수 있습니다."` (그대로 2곳), en `"Concise answers with just the key point in one short line, so you can save about 20~35% of tokens."`, ja `"節約型は一行で核心だけを短く答えて、トークンを約20~35%節約できます。"`, es `"Breve responde en una sola línea corta solo con lo esencial y ahorra aproximadamente un 20~35 % de los tokens."`.
+- `SettingsModal`의 절약형·일반형 버튼 라벨은 긴 힌트가 들어가지 않도록 이름만 표시(⚡ 절약형 / 💬 일반형), 안내 문구(`replyLengthNote`)는 버튼 아래에 그대로 노출. `Composer` 힌트에는 `flexShrink: 1`을 추가해 긴 문구가 줄바꿈되게 함.
+- `replyLength.test.ts`에 확정 문구(ko 정확 일치·4개 언어 20~35%·토큰 문구) 검증 1건 추가 → 110개 테스트.
+- 결과: `npx tsc --noEmit` exit 0 · `npx vitest run` **12파일 110테스트 전부 통과** · `CI=1 npx expo export --platform web --max-workers 1` 성공(286 modules, `index-099278f37849ef353df455791f813900.js` 628,429 bytes, 새 문구 4개 언어 번들 포함, `SERVICE_ROLE_KEY`/`service_role` 없음).
+
+## 새 기능 — 답변 길이 선택 (절약형 / 일반형)
+- 도메인: `src/domain/replyLength.ts` — `REPLY_LENGTHS = ['concise','normal']`, 기본값 `normal`, `REPLY_MAX_OUTPUT_TOKENS = { concise: 256, normal: 1200 }`, 길이별 시스템 지시문, 4개 언어×2길이×3변형 로컬 데모 응답 템플릿(`generateDemoReply`).
+- 상태: `Room.replyLength` 추가, 리듀서 `SET_REPLY_LENGTH` / `TOGGLE_REPLY_LENGTH`(데모 초기화 시 유지), `sendMessage`가 `SEND_MESSAGE(withDemoReplies: true)`로 응답 대상 대화 AI(최대 3턴)의 로컬 데모 응답을 같은 길이 설정으로 생성.
+- UI: `Composer` 상단 `📏 답변 길이` 절약형(⚡)/일반형(💬) 세그먼트 토글 + 힌트, `SettingsModal`에 답변 길이 섹션(절약형·일반형 버튼 + 안내 문구).
+- i18n: ko/en/ja/es 6개 키(`replyLengthLabel`, `replyLengthConcise`, `replyLengthNormal`, `replyLengthConciseHint`, `replyLengthNormalHint`, `replyLengthNote`) 추가.
+- Edge Function: `supabase/functions/ai-proxy/index.ts` — 요청 `replyLength?: 'concise' | 'normal'` 수용, 시스템 프롬프트에 `Answer length (concise|normal): ...` 지시문 삽입, 제공자 호출 `max_output_tokens`와 출력 절단을 절약형 256 / 일반형 1200으로 분기, 응답에 `replyLength` 포함.
+
+## `dist/` 웹 번들 점검 (2026-12-20 05:58 UTC 빌드)
+| 항목 | 결과 |
+|---|---|
+| `dist/index.html` | 1,204 bytes · `<script src="/_expo/static/js/web/index-0f7a03c1d416845cb631a570bda3ebe9.js" defer>` 참조, 해당 파일 존재 확인 |
+| web JS 번들 | 628,244 bytes (1개) · 286 modules · `replyLength`·`generateDemoReply`·4개 언어 라벨(ko `절약형/일반형`, en `Answer length`, ja `節約型`, es `Breve`) 포함 확인 · `SERVICE_ROLE_KEY`/`service_role` 문자열 없음 |
+| 폰트 5종 | NotoSansKR 10,414,588 B · Pretendard 6,739,336 B · Jua 2,119,352 B · NanumSquareRound 1,063,276 B · Montserrat 744,936 B (모두 번들에서 참조) |
+| 배경 | collab-bg-b-base PNG 729,770 B (번들에서 참조) |
+| 기타 | favicon.ico 14,510 B · metadata.json 49 B · `dist/` 총 22MB |
+
+## 환경 제약으로 미실행 / 참고
+- `expo export` 기본 워커 수로는 이 컨테이너에서 Node V8 `Fatal process out of memory: Failed to reserve virtual memory for CodeRange` 발생 → `--max-workers 1`로 재시도해 성공.
+- 브라우저 도구는 별도 Windows PC에서 동작해 이 컨테이너의 로컬 정적 서버(`127.0.0.1`)에 접근할 수 없다. 실제 브라우저/실기기 인터랙션(사진 선택 네이티브 피커, 클립보드 복사, 실제 브라우저 iframe 스크립트 실행·애니메이션, 파일 저장, iOS/Android WebView)은 이 환경에서 직접 확인하지 못했고, happy-dom + React DOM + react-native-web 기반 DOM 통합 테스트와 SSR 스모크 테스트로 대체했다. (`expo-image-picker`·`expo-clipboard`는 모킹, iframe은 `sandbox`/`srcdoc` 속성과 `message` 이벤트 브릿지 핸들러를 검증)
+- Supabase 프로젝트 생성·`schema.sql` 실제 적용·Edge Function 배포·실제 AI 제공자 호출은 하지 않았다 (초기비용 0원 원칙, 결제·외부 AI 호출 미연결). `ai-proxy`는 정적 소스 검증과 수식 확인만 수행.
+- 확인된 실현 수익 0원 유지 (결제 모듈 미연결, 수익 발생 없음).

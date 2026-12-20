@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Ki-Meetup",
+    "slug": "ki-meetup",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icons/icon.png",
+    "userInterfaceStyle": "light",
+    "scheme": "kimeetup",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.kimeetup.mvp"
+    },
+    "android": {
+      "package": "app.kimeetup.mvp",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/icons/android-icon-foreground.png",
+        "backgroundImage": "./assets/icons/android-icon-background.png",
+        "monochromeImage": "./assets/icons/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icons/favicon.png",
+      "name": "Ki-Meetup"
+    },
+    "plugins": [
+      "expo-font"
+    ],
+    "experiments": {
+      "baseUrl": "/ki-meetup"
+    }
+  }
+}

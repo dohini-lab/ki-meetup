@@ -1,0 +1,670 @@
+// @vitest-environment happy-dom
+/**
+ * Ki-Meetup 통합 시나리오 (실제 DOM 인터랙션 — React DOM + react-native-web + happy-dom)
+ *  - 모달 열기/닫기, 버튼 클릭, 텍스트 입력, 샌드박스 iframe 브릿지 메시지까지 실제 이벤트로 검증한다.
+ *  - 네이티브 전용 모듈(expo-image-picker, expo-clipboard, fontAssets)만 모킹한다.
+ */
+import React from 'react';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const { imagePickerMock, clipboardMock } = vi.hoisted(() => ({
+  imagePickerMock: vi.fn(async () => ({ canceled: true }) as {
+    canceled: boolean;
+    assets?: { uri: string }[];
+  }),
+  clipboardMock: vi.fn(async () => true),
+}));
+
+vi.mock('../../domain/fontAssets', () => ({
+  FONT_LOAD_MAP: {},
+  FONT_ASSETS: { noto: 1, pretendard: 1, nanum: 1, jua: 1, montserrat: 1 },
+  BACKGROUND_BASE: { uri: 'data:image/png;base64,iVBORw0KGgo=' },
+}));
+vi.mock('expo-image-picker', () => ({ launchImageLibraryAsync: imagePickerMock }));
+vi.mock('expo-clipboard', () => ({ setStringAsync: clipboardMock }));
+
+import { I18nProvider, LOCALE_NAMES } from '../../i18n';
+import { DICTIONARIES } from '../../i18n/locales';
+import { FONT_OPTIONS } from '../../domain/fonts';
+import { DIALOGUE_AI_PRESETS } from '../../domain/mockData';
+import { generateDemoReply } from '../../domain/replyLength';
+import type { Locale } from '../../domain/types';
+import { initRoomState, roomReducer, RoomProvider, type RoomState } from '../../state/RoomContext';
+import { MainScreen } from '../MainScreen';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const DEFAULT_AGE_MS = 51 * 3600 * 1000; // 데모 기본: 21시간 남음
+
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+
+function freshState(ageMs: number = DEFAULT_AGE_MS): RoomState {
+  return initRoomState(Date.now(), ageMs);
+}
+
+/** 대화 AI·도구 AI를 모두 뺀 갓 개설한 방 (사람 2명) */
+function newRoomState(): RoomState {
+  let state = initRoomState(Date.now(), 0);
+  for (const id of ['ai_pickle', 'ai_muse', 'ai_kirae', 'tool_kling', 'tool_higgsfield']) {
+    state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: id });
+  }
+  return state;
+}
+
+function mount(initialState: RoomState, locale: Locale = 'ko'): void {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      <I18nProvider initialLocale={locale}>
+        <RoomProvider initialState={initialState}>
+          <MainScreen />
+        </RoomProvider>
+      </I18nProvider>,
+    );
+  });
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+afterEach(() => {
+  if (root) {
+    act(() => root!.unmount());
+  }
+  root = null;
+  container?.remove();
+  container = null;
+  document.body.innerHTML = '';
+  imagePickerMock.mockReset();
+  imagePickerMock.mockImplementation(async () => ({ canceled: true }));
+  clipboardMock.mockClear();
+});
+
+// ---------------------------------------------------------------------------
+// DOM helpers
+// ---------------------------------------------------------------------------
+
+function tid<T extends HTMLElement = HTMLElement>(id: string): T | null {
+  return document.querySelector(`[data-testid="${id}"]`) as T | null;
+}
+
+function mustTid<T extends HTMLElement = HTMLElement>(id: string): T {
+  const el = tid<T>(id);
+  if (!el) throw new Error(`testID를 찾을 수 없음: ${id}`);
+  return el;
+}
+
+function click(el: Element | null | undefined): void {
+  if (!el) throw new Error('클릭 대상이 없음');
+  act(() => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+}
+
+function clickTid(id: string): void {
+  click(mustTid(id));
+}
+
+/** RNW Switch는 바깥 View가 testID를 갖고 실제 체크박스 input은 그 안에 있다 */
+function toggleSwitch(id: string): void {
+  const host = mustTid(id);
+  const input = host.matches('input[type="checkbox"]')
+    ? host
+    : host.querySelector('input[type="checkbox"]');
+  const target = (input ?? host) as HTMLElement;
+  act(() => {
+    target.click();
+  });
+}
+
+function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const proto =
+    field.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  act(() => {
+    setter?.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+function bodyText(): string {
+  return document.body.textContent ?? '';
+}
+
+/**
+ * RNW Modal(animationType="slide")은 visible=false가 되어도 웹의 animationend가 올 때까지
+ * 슬라이드 아웃 DOM을 유지한다. happy-dom에는 CSS 애니메이션 엔진이 없으므로
+ * 실제 브라우저와 같은 시점(250ms 후)을 animationend 이벤트로 재현해 언마운트를 확인한다.
+ */
+async function finishModalExit(testId: string): Promise<void> {
+  const modal = tid(testId);
+  if (modal) {
+    let node: HTMLElement | null = modal;
+    while (node) {
+      act(() => {
+        node!.dispatchEvent(new Event('animationend', { bubbles: true }));
+      });
+      node = node.parentElement;
+    }
+  }
+  await settle();
+}
+
+// ---------------------------------------------------------------------------
+// 시나리오 1 — 방 개설 → URL 초대 링크 → 외부 AI 1~3명 무료 → 4번째 유료 안내 차단
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 1 — URL 초대 링크와 외부 AI 입장 시뮬레이션', () => {
+  it('새 방에서 사람/AI URL을 확인하고, 외부 AI 3명까지 무료 입장 후 4명째는 유료 안내로 막는다', async () => {
+    MountLoop: {
+      mount(newRoomState());
+      await settle();
+
+      expect(bodyText()).toContain('대화 AI 0 / 3명 무료');
+
+      clickTid('open_invite');
+      await settle();
+      expect(tid('invite_modal')).not.toBeNull();
+      expect(bodyText()).toContain('https://ki-meetup.app/r/KIWI-7X2K');
+      expect(bodyText()).toContain('https://ki-meetup.app/r/KIWI-7X2K?as=ai&token=ai_inv_9f3c2a71e8d4');
+      expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 0회 사용');
+
+      // 외부 AI 1~3명: 무료 입장
+      const expectedNames = ['루나', '코코', '모모'];
+      for (let i = 0; i < expectedNames.length; i += 1) {
+        expect(mustTid('simulate_external_ai').textContent).toContain(expectedNames[i]!);
+        clickTid('simulate_external_ai');
+        await settle();
+        expect(bodyText()).toContain(`${expectedNames[i]} 님이 방에 합류했어요`);
+        expect(bodyText()).toContain(`대화 AI ${i + 1} / 3명 무료`);
+      }
+      expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 3회 사용');
+
+      // 4번째: 유료 안내 차단 (입장 실패 시 토큰 사용 횟수는 늘지 않는다)
+      clickTid('simulate_external_ai');
+      await settle();
+      expect(bodyText()).toContain(DICTIONARIES.ko.blockedPaidBanner);
+      expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+      expect(bodyText()).not.toContain('4 / 3명 무료');
+      expect(bodyText()).toContain('토큰 활성 · 24시간 후 만료 · 3회 사용');
+      expect(bodyText()).not.toContain('4회 사용');
+      expect(DIALOGUE_AI_PRESETS.map((p) => p.name)).toEqual(expectedNames);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 2 — 도구 AI 추가 시 대화 AI 인원 제외 + 4번째 대화 AI 유료 안내
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 2 — 참여자 관리: 도구 AI는 대화 인원에 포함되지 않는다', () => {
+  it('대화 AI 3명이 꽉 찬 방에서 4번째 대화 AI는 유료 안내로 막고, 도구 AI는 추가된다', async () => {
+    let state = freshState();
+    state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'tool_kling' });
+    state = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'tool_higgsfield' });
+    mount(state);
+    await settle();
+
+    clickTid('open_members');
+    await settle();
+    expect(tid('members_modal')).not.toBeNull();
+    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+    expect(bodyText()).toContain('3 / 3');
+    expect(bodyText()).toContain('참여자 · 5');
+
+    // 4번째 대화 AI: 차단 + 유료 안내 + 요금 안내 버튼
+    clickTid('add_dialogue_ai_external_luna');
+    await settle();
+    expect(bodyText()).toContain(DICTIONARIES.ko.paywallAi4Body);
+    expect(bodyText()).toContain(DICTIONARIES.ko.viewPlans);
+    expect(bodyText()).toContain('참여자 · 5');
+    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+
+    // 도구 AI 추가: 대화 AI 수는 3 그대로, 참여자만 증가 + 크레딧 표시
+    clickTid('add_tool_tool_kling');
+    await settle();
+    expect(bodyText()).toContain('클링 님을 추가했어요');
+    expect(bodyText()).toContain('참여자 · 6');
+    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+    expect(bodyText()).toContain('5 크레딧/회');
+
+    clickTid('add_tool_tool_higgsfield');
+    await settle();
+    expect(bodyText()).toContain('힉스필드 님을 추가했어요');
+    expect(bodyText()).toContain('참여자 · 7');
+    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+    expect(bodyText()).toContain('3 크레딧/회');
+
+    // 도구 AI를 더 넣어도 4번째 대화 AI는 여전히 차단
+    clickTid('add_dialogue_ai_external_luna');
+    await settle();
+    expect(bodyText()).toContain(DICTIONARIES.ko.paywallAi4Body);
+    expect(bodyText()).toContain('대화 AI 3 / 3명 무료');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 3 — 72시간 경과 시 읽기 전용 전환
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 3 — 72시간 타이머와 읽기 전용 전환', () => {
+  it('설정의 데모 시간 시뮬레이션으로 만료 → 읽기 전용, 다시 개설 → 대화 가능으로 전환된다', async () => {
+    mount(freshState());
+    await settle();
+
+    expect(tid('composer')).not.toBeNull();
+    expect(tid('composer_readonly')).toBeNull();
+    expect(bodyText()).toMatch(/2[01]시간 \d+분 \d+초 남음/);
+
+    clickTid('appbar_settings');
+    await settle();
+    expect(tid('settings_modal')).not.toBeNull();
+
+    // 만료: 입력창이 사라지고 읽기 전용 안내가 뜬다
+    clickTid('demo_time_expired');
+    await settle();
+    expect(tid('composer')).toBeNull();
+    expect(tid('composer_readonly')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.timerExpired);
+    expect(bodyText()).toContain(DICTIONARIES.ko.readOnlyBanner);
+    expect(bodyText()).toContain(DICTIONARIES.ko.readOnlyPlaceholder);
+
+    // 방금 개설: 72시간 남음 · 입력창 복귀
+    clickTid('demo_time_start');
+    await settle();
+    expect(tid('composer')).not.toBeNull();
+    expect(tid('composer_readonly')).toBeNull();
+    expect(bodyText()).toMatch(/72시간 \d+분 \d+초 남음/);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.timerExpired);
+
+    // 23시간 남음: 24시간 경고 배너
+    clickTid('demo_time_23h');
+    await settle();
+    expect(bodyText()).toContain('무료 합방 시간이 23시간 남았어요');
+    expect(tid('composer')).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 4 — 닉네임 가중치 20포인트 경계값 (프로필 편집 UI)
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 4 — 프로필 편집: 닉네임 20포인트 경계값', () => {
+  it('정확히 20pt는 저장되고, 21·22pt는 오류 표시와 함께 저장이 막힌다', async () => {
+    mount(freshState());
+    await settle();
+
+    // 1) 한글 10자 = 정확히 20pt → 저장 성공
+    clickTid('appbar_profile');
+    await settle();
+    expect(tid('profile_modal')).not.toBeNull();
+    const nickname = mustTid<HTMLInputElement>('nickname_input');
+    typeInto(nickname, '가나다라마바사아자차');
+    expect(bodyText()).toContain('20 / 20 포인트');
+    expect(bodyText()).toContain('남은 포인트 0');
+    expect(bodyText()).toContain(DICTIONARIES.ko.nicknameOk);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.nicknameErrLong);
+
+    clickTid('profile_save');
+    await settle();
+    await finishModalExit('profile_modal');
+    expect(tid('profile_modal')).toBeNull();
+    expect(bodyText()).toContain('가나다라마바사아자차');
+
+    // 2) 한글 11자 = 22pt → 오류, 저장 눌러도 닫히지 않음
+    clickTid('appbar_profile');
+    await settle();
+    const nickname2 = mustTid<HTMLInputElement>('nickname_input');
+    expect(nickname2.value).toBe('가나다라마바사아자차');
+    typeInto(nickname2, '가나다라마바사아자차카');
+    expect(bodyText()).toContain('22 / 20 포인트');
+    expect(bodyText()).toContain(DICTIONARIES.ko.nicknameErrLong);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.nicknameOk);
+    clickTid('profile_save');
+    await settle();
+    expect(tid('profile_modal')).not.toBeNull(); // 저장 차단
+
+    // 3) 최소 2포인트 경계: 'a'(1pt) → 너무 짧음
+    typeInto(mustTid<HTMLInputElement>('nickname_input'), 'a');
+    expect(bodyText()).toContain('1 / 20 포인트');
+    expect(bodyText()).toContain(DICTIONARIES.ko.nicknameErrShort);
+
+    // 4) 혼합 20pt (한글 5 + 영문/숫자 10) → 통과
+    typeInto(mustTid<HTMLInputElement>('nickname_input'), '키위친구들ab12cd34ef');
+    expect(bodyText()).toContain('20 / 20 포인트');
+    expect(bodyText()).toContain(DICTIONARIES.ko.nicknameOk);
+
+    // 5) 영문/숫자 20자 = 20pt → 통과·저장
+    typeInto(mustTid<HTMLInputElement>('nickname_input'), 'abcdefghij0123456789');
+    expect(bodyText()).toContain('20 / 20 포인트');
+    expect(bodyText()).toContain(DICTIONARIES.ko.nicknameOk);
+    clickTid('profile_save');
+    await settle();
+    await finishModalExit('profile_modal');
+    expect(tid('profile_modal')).toBeNull();
+    expect(bodyText()).toContain('abcdefghij0123456789');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 5 — 4개 언어 i18n 즉시 전환 + 실시간 번역 토글
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 5 — 4개 언어 i18n 즉시 전환과 번역 토글', () => {
+  it('설정에서 언어를 바꾸면 메인 UI·입력창 placeholder가 즉시 바뀌고, 번역 토글 ON이면 원문+번역을 함께 보여준다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    expect(bodyText()).toContain(DICTIONARIES.ko.roomTitle);
+    expect(mustTid('composer_input').getAttribute('placeholder')).toBe(DICTIONARIES.ko.composerPlaceholder);
+
+    clickTid('appbar_language');
+    await settle();
+    expect(tid('settings_modal')).not.toBeNull();
+
+    for (const locale of ['ja', 'en', 'es', 'ko'] as const) {
+      clickTid(`locale_${locale}`);
+      await settle();
+      const dict = DICTIONARIES[locale];
+      expect(bodyText(), locale).toContain(dict.settingsTitle);
+      expect(bodyText(), locale).toContain(dict.roomTitle);
+      expect(bodyText(), locale).toContain(dict.timerLabel);
+      expect(bodyText(), locale).toContain(dict.bgEdit);
+      expect(bodyText(), locale).toContain(dict.replyLengthLabel);
+      expect(bodyText(), locale).toContain(dict.replyLengthConcise);
+      expect(mustTid('composer_reply_concise').textContent, locale).toContain(dict.replyLengthConcise);
+      expect(bodyText(), locale).toContain(LOCALE_NAMES[locale]);
+      expect(mustTid('composer_input').getAttribute('placeholder'), locale).toBe(dict.composerPlaceholder);
+    }
+
+    // 설정 닫고 번역 토글 ON (기본 OFF)
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('settings_modal');
+    expect(tid('settings_modal')).toBeNull();
+    expect(bodyText()).toContain('Great! I brought a tiny headline generator idea');
+    expect(bodyText()).not.toContain('좋아! 주말 브런치 카페용 한 줄 문구 생성기');
+
+    toggleSwitch('translate_switch_main');
+    await settle();
+    expect(bodyText()).toContain('좋아! 주말 브런치 카페용 한 줄 문구 생성기');
+    expect(bodyText()).toContain('저는 일본어 자기소개 카드를 제안해요');
+    expect(bodyText()).toContain(DICTIONARIES.ko.translateBadge);
+
+    // 다시 OFF
+    toggleSwitch('translate_switch_main');
+    await settle();
+    expect(bodyText()).not.toContain('좋아! 주말 브런치 카페용 한 줄 문구 생성기');
+    expect(bodyText()).toContain('Great! I brought a tiny headline generator idea');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 6 — 배경·폰트 5종 전환
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 6 — 배경 편집: 폰트 5종·지원 언어 경고·사진/기본 복원', () => {
+  it('폰트 5종을 차례로 선택하면 메인 화면 폰트 표시가 바뀌고, 미지원 언어 경고와 배경 복원이 동작한다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+
+    clickTid('open_background_edit');
+    await settle();
+    expect(tid('background_modal')).not.toBeNull();
+    expect(bodyText()).toContain('SIL OFL 1.1');
+    expect(bodyText()).toContain(DICTIONARIES.ko.previewLabel);
+
+    for (const font of FONT_OPTIONS) {
+      expect(tid(`font_${font.id}`), font.id).not.toBeNull();
+      clickTid(`font_${font.id}`);
+      await settle();
+      expect(bodyText(), font.label).toContain(`폰트: ${font.label}`);
+    }
+    expect(FONT_OPTIONS.map((f) => f.label)).toEqual([
+      'Noto Sans KR',
+      'Pretendard',
+      'NanumSquareRound',
+      'Jua',
+      'Montserrat',
+    ]);
+
+    // 한국어 UI에서 Montserrat(한국어 미지원) 선택 시 대체 렌더 경고
+    expect(bodyText()).toContain(
+      DICTIONARIES.ko.fontMissingWarning.replace('{lang}', LOCALE_NAMES.ko),
+    );
+    // Noto Sans KR(모든 언어 지원)로 돌리면 경고 사라짐
+    clickTid('font_noto');
+    await settle();
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.fontMissingWarning.replace('{lang}', '한국어'));
+
+    // 사용자 사진 선택 → 내 사진 모드, 기본 B 시안 복원 → 기본 모드
+    imagePickerMock.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file://photo.jpg' }] });
+    clickTid('pick_photo');
+    await settle();
+    expect(imagePickerMock).toHaveBeenCalledTimes(1);
+    expect(bodyText()).toContain('🖼 내 사진');
+    expect(bodyText()).not.toContain('🎬 B 시안 기본');
+
+    clickTid('restore_default_bg');
+    await settle();
+    expect(bodyText()).toContain('🎬 B 시안 기본');
+    expect(bodyText()).not.toMatch(/🖼 내 사진(?! 선택)/);
+  });
+
+  it('일본어 UI에서 Jua(한국어 전용)를 고르면 일본어 미지원 경고가 뜬다', async () => {
+    mount(freshState(), 'ja');
+    await settle();
+    clickTid('open_background_edit');
+    await settle();
+    clickTid('font_jua');
+    await settle();
+    expect(bodyText()).toContain(
+      DICTIONARIES.ja.fontMissingWarning.replace('{lang}', LOCALE_NAMES.ja),
+    );
+    clickTid('font_noto');
+    await settle();
+    expect(bodyText()).not.toContain(DICTIONARIES.ja.fontMissingWarning.replace('{lang}', LOCALE_NAMES.ja));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 7 — @멘션 라우팅 + 샌드박스 실행/브릿지 보안
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 7 — @멘션 자동완성·라우팅과 샌드박스 바로 실행', () => {
+  it('@ 자동완성으로 멘션을 넣고, 지목 대상·도구 AI 실행 안내가 미리보기와 메시지에 반영된다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+
+    const input = mustTid<HTMLTextAreaElement>('composer_input');
+
+    // '@' 입력 → 참여자 후보 패널 (@전체 먼저)
+    typeInto(input, '@');
+    expect(tid('mention_panel')).not.toBeNull();
+    expect(tid('mention_panel')!.textContent).toContain('@전체');
+
+    // '@키' → '김키위'·'키래'만 후보
+    typeInto(input, '@키');
+    const panel = mustTid('mention_panel');
+    expect(panel.textContent).toContain('@김키위');
+    expect(panel.textContent).toContain('@키래');
+    expect(panel.textContent).not.toContain('@피클');
+
+    // 후보 클릭 → '@키래 ' 치환
+    const kiraeChip = Array.from(panel.querySelectorAll('[role="button"]')).find((el) =>
+      (el.textContent ?? '').includes('@키래'),
+    );
+    click(kiraeChip);
+    await settle();
+    expect(mustTid<HTMLTextAreaElement>('composer_input').value).toBe('@키래 ');
+    expect(tid('mention_panel')).toBeNull();
+
+    // 지목 미리보기 + 전송 → 메시지에 응답 대상 기록
+    typeInto(mustTid<HTMLTextAreaElement>('composer_input'), '@키래 버튼 색 바꿔줘');
+    expect(bodyText()).toContain('응답: 키래 (지목됨)');
+    clickTid('composer_send');
+    await settle();
+    expect(bodyText()).toContain('@키래 버튼 색 바꿔줘');
+    expect(bodyText()).toContain('응답 대상: 키래');
+    expect(mustTid<HTMLTextAreaElement>('composer_input').value).toBe('');
+
+    // 도구 AI 지목 → 크레딧 미리보기 + 전송 시 AI 응답 없음
+    typeInto(mustTid<HTMLTextAreaElement>('composer_input'), '@클링 영상 만들어줘');
+    expect(bodyText()).toContain('도구 AI 실행: 클링 (5크레딧)');
+    clickTid('composer_send');
+    await settle();
+    expect(bodyText()).toContain('응답 대상 없음');
+
+    // @전체 → 대화 AI 전원
+    typeInto(mustTid<HTMLTextAreaElement>('composer_input'), '@전체 모여라');
+    expect(bodyText()).toContain('응답: 대화 AI 전원 · 자동 턴 최대 3턴');
+    clickTid('composer_send');
+    await settle();
+    expect(bodyText()).toContain('응답 대상: 피클, 뮤즈, 키래');
+  });
+
+  it('바로 실행: 격리 iframe(sandbox=allow-scripts)에서 열리고, 허용된 브릿지 메시지만 반영되며 재실행 횟수·저장 로그가 유지된다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+
+    clickTid('run_art_wash_timer');
+    await settle();
+    expect(tid('sandbox_modal')).not.toBeNull();
+    expect(bodyText()).toContain('1 runs');
+    expect(bodyText()).toContain(DICTIONARIES.ko.sandboxNote);
+    expect(bodyText()).toContain(DICTIONARIES.ko.sandboxBridgeNote);
+
+    const iframe = document.querySelector('iframe') as HTMLIFrameElement | null;
+    expect(iframe).not.toBeNull();
+    expect(iframe!.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(iframe!.getAttribute('sandbox')).not.toContain('allow-same-origin');
+    expect(iframe!.getAttribute('referrerpolicy')).toBe('no-referrer');
+    const srcdoc = iframe!.getAttribute('srcdoc') ?? '';
+    expect(srcdoc).toContain("default-src 'none'");
+    expect(srcdoc).toContain('ki-meetup-sandbox');
+    expect(srcdoc).toContain('20초 손세정 타이머');
+
+    const frameWindow = iframe!.contentWindow;
+    expect(frameWindow).not.toBeNull();
+
+    const post = (data: Record<string, unknown>, source: Window | null) => {
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', { data, source: source as Window }),
+        );
+      });
+    };
+
+    // 1) 다른 출처(우리 앱 창)에서 온 메시지 → 무시
+    post({ source: 'ki-meetup-sandbox', type: 'saveResult', payload: { hacked: true } }, window);
+    await settle();
+    expect(bodyText()).not.toContain('hacked');
+
+    // 2) iframe에서 왔지만 source 표식이 다르면 → 무시
+    post({ source: 'evil', type: 'saveResult', payload: { nope: 1 } }, frameWindow);
+    await settle();
+    expect(bodyText()).not.toContain('nope');
+
+    // 3) 허용되지 않은 브릿지 타입 → 무시
+    post({ source: 'ki-meetup-sandbox', type: 'evilType', payload: { boom: 1 } }, frameWindow);
+    await settle();
+    expect(bodyText()).not.toContain('evilType');
+    expect(bodyText()).not.toContain('boom');
+
+    // 4) resize: 높이를 220~560px 범위로 보정
+    post({ source: 'ki-meetup-sandbox', type: 'resize', payload: { height: 50 } }, frameWindow);
+    await settle();
+    expect(iframe!.style.height).toBe('220px');
+    post({ source: 'ki-meetup-sandbox', type: 'resize', payload: { height: 9999 } }, frameWindow);
+    await settle();
+    expect(iframe!.style.height).toBe('560px');
+
+    // 5) saveResult: 로그에 남고 결과물이 저장 상태로 바뀐다
+    const payload = { timer: 20, finishedAt: '2026-12-20T05:20:00.000Z' };
+    post({ source: 'ki-meetup-sandbox', type: 'saveResult', payload }, frameWindow);
+    await settle();
+    expect(bodyText()).toContain('saveResult');
+    expect(bodyText()).toContain('"timer":20');
+    expect(bodyText()).toContain(DICTIONARIES.ko.sandboxSaved);
+
+    // 6) 닫았다가 다시 실행하면 실행 횟수가 2로 증가하고, 저장 버튼의 로그도 사라지지 않는다
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('sandbox_modal');
+    expect(tid('sandbox_modal')).toBeNull();
+
+    clickTid('run_art_wash_timer');
+    await settle();
+    expect(tid('sandbox_modal')).not.toBeNull();
+    // 결과물 카드(뒤쪽 메시지)의 실행 횟수가 2로 증가 (모달 배지는 저장됨으로 바뀐 상태)
+    expect(bodyText()).toMatch(/▶\s*2/);
+    clickTid('sandbox_save');
+    await settle();
+    expect(bodyText()).toContain('"savedBy":"user"');
+    expect(bodyText()).toContain(`💾 ${DICTIONARIES.ko.sandboxSaved}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 8 — 답변 길이 선택 (절약형 / 일반형) UI와 로컬 데모 응답 생성
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 8 — 답변 길이 선택 (절약형 / 일반형)', () => {
+  it('입력창 상단 토글과 설정에서 길이를 고르면 로컬 데모 응답이 그 길이로 생성된다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+
+    // 기본은 일반형
+    expect(tid('composer_reply_length')).not.toBeNull();
+    expect(tid('composer_reply_concise')).not.toBeNull();
+    expect(tid('composer_reply_normal')).not.toBeNull();
+    expect(tid('composer_reply_length')!.textContent).toContain(DICTIONARIES.ko.replyLengthConcise);
+    expect(tid('composer_reply_length')!.textContent).toContain(DICTIONARIES.ko.replyLengthNormal);
+    expect(bodyText()).toContain(DICTIONARIES.ko.replyLengthNormalHint);
+
+    // 입력창 상단 토글에서 절약형 선택
+    clickTid('composer_reply_concise');
+    await settle();
+    expect(bodyText()).toContain(DICTIONARIES.ko.replyLengthConciseHint);
+
+    const concisePrompt = '@키래 한 줄로 알려줘';
+    typeInto(mustTid<HTMLTextAreaElement>('composer_input'), concisePrompt);
+    clickTid('composer_send');
+    await settle();
+    const conciseReply = generateDemoReply({ prompt: concisePrompt, locale: 'ko', length: 'concise', turn: 0 });
+    expect(bodyText()).toContain(conciseReply);
+    expect(conciseReply.includes('\n')).toBe(false);
+    expect(bodyText()).toContain('응답 대상: 키래');
+
+    // 설정 모달에서 일반형으로 전환
+    clickTid('appbar_settings');
+    await settle();
+    expect(tid('settings_reply_concise')).not.toBeNull();
+    expect(tid('settings_reply_normal')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.replyLengthNote);
+    clickTid('settings_reply_normal');
+    await settle();
+    clickTid('modal_close');
+    await settle();
+    await finishModalExit('settings_modal');
+    expect(tid('settings_modal')).toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.replyLengthNormalHint);
+
+    // 일반형 응답은 같은 발화에서 절약형보다 긴 보통 길이로 생성된다
+    const normalPrompt = '@뮤즈 자세히 알려줘';
+    typeInto(mustTid<HTMLTextAreaElement>('composer_input'), normalPrompt);
+    clickTid('composer_send');
+    await settle();
+    const normalReply = generateDemoReply({ prompt: normalPrompt, locale: 'ko', length: 'normal', turn: 0 });
+    expect(bodyText()).toContain(normalReply);
+    expect(normalReply.length).toBeGreaterThan(conciseReply.length);
+  });
+});

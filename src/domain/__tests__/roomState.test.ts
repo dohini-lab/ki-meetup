@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+
+import { countDialogueAIs, getTrialStatus } from '../pricing';
+import { initRoomState, roomReducer, type RoomState } from '../../state/RoomContext';
+
+const NOW = new Date('2026-12-20T05:00:00.000Z').getTime(); // 2026-12-20 14:00 KST
+
+function fresh(ageMs?: number): RoomState {
+  return initRoomState(NOW, ageMs ?? 51 * 3600 * 1000);
+}
+
+describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된다', () => {
+  it('데모 초기 상태: 대화 AI 3명(무료 한도 꽉 참) + 도구 AI 2명 + 21시간 남음', () => {
+    const state = fresh();
+    expect(countDialogueAIs(state.members)).toBe(3);
+    expect(state.members.filter((m) => m.kind === 'tool_ai')).toHaveLength(2);
+    const trial = getTrialStatus(state.room.room_created_at, NOW);
+    expect(trial.expired).toBe(false);
+    expect(trial.phase).toBe('warning_24h');
+    expect(trial.remainingHours).toBe(21);
+    expect(state.room.translateEnabled).toBe(false);
+    expect(state.room.background.fontId).toBe('noto');
+  });
+
+  it('메시지 전송: 멘션 규칙으로 응답 대상이 기록된다', () => {
+    const state = fresh();
+    const next = roomReducer(state, {
+      type: 'SEND_MESSAGE',
+      text: '@키래 손세정 타이머 버튼 색 바꿔줘',
+      locale: 'ko',
+      emotion: 'fire',
+      now: NOW,
+    });
+    expect(next.messages).toHaveLength(state.messages.length + 1);
+    const sent = next.messages[next.messages.length - 1]!;
+    expect(sent.memberId).toBe('u_kiwi');
+    expect(sent.originalLang).toBe('ko');
+    expect(sent.emotion).toBe('fire');
+    expect(sent.respondMode).toBe('targeted');
+    expect(sent.responderIds).toEqual(['ai_kirae']);
+    expect(sent.mentionedIds).toEqual(['ai_kirae']);
+
+    const natural = roomReducer(next, { type: 'SEND_MESSAGE', text: '다음 단계 뭐 할까?', locale: 'ko', now: NOW });
+    expect(natural.messages[natural.messages.length - 1]!.respondMode).toBe('natural');
+    expect(natural.messages[natural.messages.length - 1]!.responderIds).toHaveLength(3);
+  });
+
+  it('빈 메시지는 추가되지 않는다', () => {
+    const state = fresh();
+    const next = roomReducer(state, { type: 'SEND_MESSAGE', text: '   ', locale: 'ko', now: NOW });
+    expect(next).toBe(state);
+  });
+
+  it('72시간 만료 후에는 새 메시지가 차단된다 (읽기 전용)', () => {
+    const state = fresh();
+    const afterExpiry = NOW + 22 * 3600 * 1000; // 21시간 남았던 방이 1시간 지나 만료
+    expect(getTrialStatus(state.room.room_created_at, afterExpiry).expired).toBe(true);
+    const next = roomReducer(state, { type: 'SEND_MESSAGE', text: '계속 대화할래', locale: 'ko', now: afterExpiry });
+    expect(next).toBe(state);
+    expect(next.messages).toHaveLength(state.messages.length);
+  });
+
+  it('대화 AI는 3명이면 4명째 추가가 막히고, 한 명 내보내면 다시 추가된다', () => {
+    const state = fresh();
+    const luna = {
+      id: 'ai_external_luna',
+      kind: 'dialogue_ai' as const,
+      name: '루나',
+      avatar: '🌙',
+      color: '#8B6FD6',
+      bio: '외부 AI',
+      language: 'en' as const,
+      external: true,
+    };
+
+    const blocked = roomReducer(state, { type: 'ADD_MEMBER', member: luna });
+    expect(blocked).toBe(state);
+    expect(countDialogueAIs(blocked.members)).toBe(3);
+
+    const removed = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'ai_kirae' });
+    expect(countDialogueAIs(removed.members)).toBe(2);
+    const added = roomReducer(removed, { type: 'ADD_MEMBER', member: luna });
+    expect(countDialogueAIs(added.members)).toBe(3);
+    expect(added.members.some((m) => m.id === 'ai_external_luna')).toBe(true);
+  });
+
+  it('도구 AI는 대화 AI가 3명이어도 추가된다 (인원 제외)', () => {
+    const state = fresh();
+    const newTool = {
+      id: 'tool_new',
+      kind: 'tool_ai' as const,
+      name: '새 도구',
+      avatar: '🧰',
+      color: '#B9852B',
+      bio: 'tool',
+      creditsPerRun: 4,
+    };
+    const next = roomReducer(state, { type: 'ADD_MEMBER', member: newTool });
+    expect(countDialogueAIs(next.members)).toBe(3);
+    expect(next.members.some((m) => m.id === 'tool_new')).toBe(true);
+  });
+
+  it('사람 멤버는 데모에서 내보낼 수 없다', () => {
+    const state = fresh();
+    const next = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'u_minji' });
+    expect(next).toBe(state);
+  });
+
+  it('프로필 편집: 유효한 닉네임만 반영된다', () => {
+    const state = fresh();
+    const ok = roomReducer(state, {
+      type: 'UPDATE_PROFILE',
+      memberId: 'u_kiwi',
+      patch: { name: '키위오빠', bio: '주말 합방 중', avatar: '🌟', emotion: 'fire' },
+    });
+    const me = ok.members.find((m) => m.id === 'u_kiwi')!;
+    expect(me.name).toBe('키위오빠');
+    expect(me.bio).toBe('주말 합방 중');
+    expect(me.avatar).toBe('🌟');
+    expect(me.emotion).toBe('fire');
+
+    const tooLong = roomReducer(state, {
+      type: 'UPDATE_PROFILE',
+      memberId: 'u_kiwi',
+      patch: { name: '가나다라마바사아자차카' }, // 22pt
+    });
+    expect(tooLong).toBe(state);
+
+    const banned = roomReducer(state, {
+      type: 'UPDATE_PROFILE',
+      memberId: 'u_kiwi',
+      patch: { name: 'admin' },
+    });
+    expect(banned).toBe(state);
+  });
+
+  it('배경·폰트·번역 토글·초대 토큰·결과물 상태가 갱신된다', () => {
+    let state = fresh();
+
+    state = roomReducer(state, { type: 'SET_BACKGROUND', patch: { fontId: 'jua', brightness: 0.8, overlay: 0.25 } });
+    expect(state.room.background.fontId).toBe('jua');
+    expect(state.room.background.brightness).toBe(0.8);
+    expect(state.room.background.overlay).toBe(0.25);
+    expect(state.room.background.source).toBe('default');
+
+    state = roomReducer(state, { type: 'SET_BACKGROUND', patch: { source: 'custom', customUri: 'file://photo.jpg' } });
+    expect(state.room.background.customUri).toBe('file://photo.jpg');
+    expect(state.room.background.fontId).toBe('jua'); // 기존 값 유지
+
+    state = roomReducer(state, { type: 'SET_TRANSLATE', enabled: true });
+    expect(state.room.translateEnabled).toBe(true);
+    state = roomReducer(state, { type: 'TOGGLE_TRANSLATE' });
+    expect(state.room.translateEnabled).toBe(false);
+
+    state = roomReducer(state, { type: 'REVOKE_AI_TOKEN' });
+    expect(state.room.aiInviteTokenRevoked).toBe(true);
+    state = roomReducer(state, { type: 'REGENERATE_AI_TOKEN', token: 'ai_inv_new' });
+    expect(state.room.aiInviteToken).toBe('ai_inv_new');
+    expect(state.room.aiInviteTokenRevoked).toBe(false);
+    expect(state.room.aiInviteTokenUses).toBe(0);
+
+    state = roomReducer(state, { type: 'CONSUME_AI_TOKEN' });
+    expect(state.room.aiInviteTokenUses).toBe(1);
+
+    state = roomReducer(state, { type: 'MARK_ARTIFACT_RUN', artifactId: 'art_wash_timer' });
+    expect(state.artifacts.art_wash_timer!.runCount).toBe(1);
+    state = roomReducer(state, { type: 'SAVE_ARTIFACT', artifactId: 'art_wash_timer', resultJson: '{"ok":true}' });
+    expect(state.artifacts.art_wash_timer!.saved).toBe(true);
+    expect(state.artifacts.art_wash_timer!.savedResult).toBe('{"ok":true}');
+  });
+
+  it('데모 시간 시뮬레이션: 방금 개설 / 23시간 남음 / 만료', () => {
+    let state = fresh();
+    state = roomReducer(state, { type: 'SET_ROOM_CREATED_AT', iso: new Date(NOW).toISOString() });
+    expect(getTrialStatus(state.room.room_created_at, NOW).phase).toBe('active');
+    expect(getTrialStatus(state.room.room_created_at, NOW).remainingHours).toBe(72);
+
+    state = roomReducer(state, { type: 'SET_ROOM_CREATED_AT', iso: new Date(NOW - 49 * 3600 * 1000).toISOString() });
+    expect(getTrialStatus(state.room.room_created_at, NOW).phase).toBe('warning_24h');
+    expect(getTrialStatus(state.room.room_created_at, NOW).remainingHours).toBe(23);
+
+    state = roomReducer(state, { type: 'SET_ROOM_CREATED_AT', iso: new Date(NOW - 73 * 3600 * 1000).toISOString() });
+    expect(getTrialStatus(state.room.room_created_at, NOW).expired).toBe(true);
+  });
+
+  it('데모 초기화: 대화·멤버는 되돌리고 배경·번역 설정은 유지', () => {
+    let state = fresh();
+    state = roomReducer(state, { type: 'SET_BACKGROUND', patch: { fontId: 'montserrat' } });
+    state = roomReducer(state, { type: 'SET_TRANSLATE', enabled: true });
+    state = roomReducer(state, { type: 'SEND_MESSAGE', text: '추가 메시지', locale: 'ko', now: NOW });
+    expect(state.messages).toHaveLength(6);
+
+    const reset = roomReducer(state, { type: 'RESET_DEMO', now: NOW });
+    expect(reset.messages).toHaveLength(5);
+    expect(reset.members).toHaveLength(7);
+    expect(reset.room.background.fontId).toBe('montserrat');
+    expect(reset.room.translateEnabled).toBe(true);
+    expect(getTrialStatus(reset.room.room_created_at, NOW).remainingHours).toBe(21);
+  });
+});

@@ -1,0 +1,102 @@
+=== date: 2026-12-20 05:58:59 UTC ===
+
+=== node -v ===
+v26.15.1
+
+=== npx tsc --noEmit ===
+tsc exit: 0
+
+=== npx vitest run ===
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/workspace/ki-meetup[39m
+
+ [32m✓[39m src/domain/__tests__/supabaseConfig.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/domain/__tests__/scenarios.integration.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/domain/__tests__/i18n.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/domain/__tests__/replyLength.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/screens/__tests__/MainScreen.smoke.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 145[2mms[22m[39m
+ [32m✓[39m src/domain/__tests__/mentions.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/domain/__tests__/nickname.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/domain/__tests__/roomState.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/domain/__tests__/pricing.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/domain/__tests__/fonts.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/domain/__tests__/translation.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/screens/__tests__/App.integration.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 1434[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m12 passed[39m[22m[90m (12)[39m
+[2m      Tests [22m [1m[32m109 passed[39m[22m[90m (109)[39m
+[2m   Start at [22m 14:59:04
+[2m   Duration [22m 2.73s[2m (transform 551ms, setup 0ms, import 1.29s, tests 1.67s, environment 685ms)[22m
+
+vitest exit: 0
+
+=== CI=1 npx expo export --platform web --max-workers 1 ===
+Starting Metro Bundler
+
+Web Bundled 8247ms index.ts (286 modules)
+
+› Assets (6):
+assets/backgrounds/collab-bg-b-base.2775a3c2a52029b49d48031265a5a6b3.png (730KB)
+assets/fonts/Jua-Regular.501a644c20f33b8b21cc407fa6a51b75.ttf (2.1MB)
+assets/fonts/Montserrat-wght.ef2306ad45ba56fcc5c30ea7d9f0ddab.ttf (745KB)
+assets/fonts/NanumSquareRoundR.4ba97a2a508f59611d45c41e7414ba66.ttf (1.1MB)
+assets/fonts/NotoSansKR-wght.138709011225153288f260a9beacc90a.ttf (10MB)
+assets/fonts/PretendardVariable.872a6c5775ec910058a9a409a201972a.ttf (6.7MB)
+
+› web bundles (1):
+_expo/static/js/web/index-0f7a03c1d416845cb631a570bda3ebe9.js (628KB)
+
+› Files (3):
+favicon.ico (15KB)
+index.html (1.2KB)
+metadata.json (49B)
+
+Exported: dist
+export exit: 0
+
+=== dist inventory ===
+    628244  dist/_expo/static/js/web/index-0f7a03c1d416845cb631a570bda3ebe9.js
+    729770  dist/assets/assets/backgrounds/collab-bg-b-base.2775a3c2a52029b49d48031265a5a6b3.png
+   2119352  dist/assets/assets/fonts/Jua-Regular.501a644c20f33b8b21cc407fa6a51b75.ttf
+    744936  dist/assets/assets/fonts/Montserrat-wght.ef2306ad45ba56fcc5c30ea7d9f0ddab.ttf
+   1063276  dist/assets/assets/fonts/NanumSquareRoundR.4ba97a2a508f59611d45c41e7414ba66.ttf
+  10414588  dist/assets/assets/fonts/NotoSansKR-wght.138709011225153288f260a9beacc90a.ttf
+   6739336  dist/assets/assets/fonts/PretendardVariable.872a6c5775ec910058a9a409a201972a.ttf
+     14510  dist/favicon.ico
+      1204  dist/index.html
+        49  dist/metadata.json
+total: 22M
+
+=== dist checks ===
+index.html script:
+src="/_expo/static/js/web/index-0f7a03c1d416845cb631a570bda3ebe9.js"
+bundle: dist/_expo/static/js/web/index-0f7a03c1d416845cb631a570bda3ebe9.js
+bundle has ko_절약형: true
+bundle has ko_일반형: true
+bundle has ja_節約型: true
+bundle has es_Breve: true
+bundle has en_Answer length: true
+bundle has generateDemoReply: true
+bundle has replyLength: true
+bundle has SERVICE_ROLE_KEY: false | service_role: false
+index.html -> bundle exists: true
+assets referenced in bundle:
+  2775a3c2a52029b49d48031265a5a6b3: 1
+  501a644c20f33b8b21cc407fa6a51b75: 1
+  ef2306ad45ba56fcc5c30ea7d9f0ddab: 1
+  4ba97a2a508f59611d45c41e7414ba66: 1
+  138709011225153288f260a9beacc90a: 1
+  872a6c5775ec910058a9a409a201972a: 1
+
+=== 절약형 안내 문구 확정 반영 후 재검증 (2026-12-20 15:06–15:07 UTC) ===
+node: /workspace/scratch/kimeet/node/bin/node v26.15.1 (PATH 추가)
+npx tsc --noEmit -> exit 0
+npx vitest run -> exit 0 (12 files, 110 tests passed; replyLength.test.ts 13 tests)
+CI=1 npx expo export --platform web --max-workers 1 -> exit 0
+  Web Bundled 8479ms index.ts (286 modules)
+  bundle: dist/_expo/static/js/web/index-099278f37849ef353df455791f813900.js (628,429 bytes)
+  bundle has ko finalized concise hint (unicode-escaped): true
+  bundle has ja finalized concise hint (unicode-escaped): true
+  bundle has en finalized concise hint: true
+  bundle has es finalized concise hint: true
+  bundle has SERVICE_ROLE_KEY: false | service_role: false

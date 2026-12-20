@@ -1,0 +1,309 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { getEmotion } from '../domain/emotions';
+import { MENTION_ALL_TOKENS } from '../domain/mentions';
+import { getMessageTranslation } from '../domain/translation';
+import type { Artifact, Locale, Member, Message } from '../domain/types';
+import { useI18n } from '../i18n';
+import { useRoom } from '../state/RoomContext';
+import { colors, radii, roleColor } from '../theme';
+import { roleLabelKey } from './roleHelpers';
+import { AppButton, AvatarCircle, Badge } from './ui';
+
+function isKnownMention(token: string, members: readonly Member[]): boolean {
+  const lower = token.toLowerCase();
+  if (MENTION_ALL_TOKENS.includes(lower) || MENTION_ALL_TOKENS.includes(token)) return true;
+  return members.some((m) => m.name.toLowerCase() === lower || m.id === token);
+}
+
+function MentionText({
+  body,
+  members,
+  style,
+}: {
+  body: string;
+  members: readonly Member[];
+  style?: object;
+}) {
+  const parts = body.split(/(@[\p{L}\p{N}_]+)/gu);
+  return (
+    <Text style={style}>
+      {parts.map((part, idx) => {
+        if (part.startsWith('@') && isKnownMention(part.slice(1), members)) {
+          return (
+            <Text key={idx} style={styles.mention}>
+              {part}
+            </Text>
+          );
+        }
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+      })}
+    </Text>
+  );
+}
+
+export function MessageBubble({
+  message,
+  member,
+  artifact,
+  onRunArtifact,
+  onOpenArtifact,
+  onRequestChanges,
+  nowMs,
+}: {
+  message: Message;
+  member: Member | undefined;
+  artifact?: Artifact;
+  onRunArtifact?: (artifactId: string) => void;
+  onOpenArtifact?: (artifactId: string) => void;
+  onRequestChanges?: (memberName: string) => void;
+  nowMs?: number;
+}) {
+  const { t, locale, formatAgo } = useI18n();
+  const { members, me, room } = useRoom();
+  const isMine = message.memberId === me.id;
+  const emotion = getEmotion(message.emotion);
+  const view = getMessageTranslation(message, locale, room.translateEnabled);
+  const palette = member ? roleColor[member.kind] : roleColor.human;
+
+  const responderNames = (message.responderIds ?? [])
+    .map((id) => members.find((m) => m.id === id)?.name)
+    .filter((n): n is string => Boolean(n));
+
+  return (
+    <View style={styles.row}>
+      <AvatarCircle
+        emoji={member?.avatar ?? '❔'}
+        color={member?.color ?? colors.muted}
+        size={34}
+        emotionFace={emotion?.face}
+      />
+      <View style={styles.content}>
+        <View style={styles.metaRow}>
+          <Text style={styles.name} numberOfLines={1}>
+            {member?.name ?? '?'}
+          </Text>
+          {member ? (
+            <Badge
+              label={t(roleLabelKey(member.kind))}
+              bg={palette.bg}
+              fg={palette.fg}
+              style={styles.roleBadge}
+            />
+          ) : null}
+          {emotion ? (
+            <Text
+              accessibilityLabel={t(`emotion_${emotion.id}` as 'emotion_happy')}
+              style={styles.emotionBadge}
+            >
+              {emotion.emoji}
+            </Text>
+          ) : null}
+          <Text style={styles.time}>{formatAgo(message.createdAt, nowMs)}</Text>
+        </View>
+
+        <View style={[styles.bubble, isMine && styles.bubbleMine]}>
+          <MentionText
+            body={message.body}
+            members={members}
+            style={{ fontSize: 14, lineHeight: 20, color: colors.text }}
+          />
+
+          {view.requested ? (
+            view.translated && view.translation ? (
+              <View style={styles.translationBox}>
+                <View style={styles.translationHead}>
+                  <Badge label={`🌐 ${t('translateBadge')}`} bg={colors.purpleSoft} fg={colors.purple} />
+                  <Text style={styles.translationLang}>
+                    {view.sourceLang.toUpperCase()} → {view.targetLang.toUpperCase()}
+                  </Text>
+                </View>
+                <Text style={styles.translationText}>{view.translation}</Text>
+              </View>
+            ) : (
+              <Text style={styles.translationUnavailable}>… {t('translateUnavailable')}</Text>
+            )
+          ) : null}
+        </View>
+
+        {artifact ? (
+          <ArtifactCard
+            artifact={artifact}
+            onRun={() => onRunArtifact?.(artifact.id)}
+            onOpenFile={() => onOpenArtifact?.(artifact.id)}
+            onRequestChanges={() => onRequestChanges?.(member?.name ?? '')}
+          />
+        ) : null}
+
+        {message.respondMode ? (
+          <Text style={styles.responder}>
+            {responderNames.length > 0
+              ? t('sentResponders', { names: responderNames.join(', ') })
+              : t('noResponders')}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function ArtifactCard({
+  artifact,
+  onRun,
+  onOpenFile,
+  onRequestChanges,
+}: {
+  artifact: Artifact;
+  onRun: () => void;
+  onOpenFile: () => void;
+  onRequestChanges: () => void;
+}) {
+  const { t } = useI18n();
+  const firstLine = artifact.code.split('\n').find((l) => l.trim().length > 0) ?? '';
+  return (
+    <View style={styles.artifact} testID={`artifact_${artifact.id}`}>
+      <View style={styles.artifactHead}>
+        <Badge label={t('artifactBadge')} bg={colors.purpleSoft} fg={colors.purple} />
+        <Text style={styles.artifactRuns}>
+          ▶ {artifact.runCount}
+          {artifact.saved ? ` · 💾 ${t('sandboxSaved')}` : ''}
+        </Text>
+      </View>
+      <Text style={styles.artifactTitle}>{artifact.title}</Text>
+      <Text style={styles.artifactCode} numberOfLines={1}>
+        {firstLine}
+      </Text>
+      <View style={styles.artifactButtons}>
+        <AppButton small label={`▶ ${t('runNow')}`} onPress={onRun} tone="primary" testID={`run_${artifact.id}`} />
+        <AppButton small label={`📄 ${t('openFile')}`} onPress={onOpenFile} tone="ghost" />
+        <AppButton small label={`✏️ ${t('requestChanges')}`} onPress={onRequestChanges} tone="subtle" />
+      </View>
+    </View>
+  );
+}
+
+// MessageBubble이 RoomProvider 없이 단독으로도 렌더될 수 있게 하는 안전 접근
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBottom: 12,
+  },
+  content: {
+    flex: 1,
+    gap: 4,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  name: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  roleBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  emotionBadge: {
+    fontSize: 13,
+  },
+  time: {
+    marginLeft: 'auto',
+    fontSize: 10,
+    color: colors.muted,
+  },
+  bubble: {
+    backgroundColor: colors.card,
+    borderRadius: 16,
+    borderTopLeftRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  bubbleMine: {
+    backgroundColor: colors.mintSoft,
+    borderColor: colors.borderStrong,
+  },
+  mention: {
+    color: colors.teal,
+    fontWeight: '800',
+  },
+  translationBox: {
+    marginTop: 8,
+    padding: 8,
+    borderRadius: radii.sm,
+    backgroundColor: colors.purpleSoft,
+    borderWidth: 1,
+    borderColor: '#DCD7F7',
+    gap: 4,
+  },
+  translationHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  translationLang: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.purple,
+  },
+  translationText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#3D328F',
+  },
+  translationUnavailable: {
+    marginTop: 6,
+    fontSize: 11,
+    color: colors.muted,
+    fontStyle: 'italic',
+  },
+  responder: {
+    fontSize: 10,
+    color: colors.muted,
+    marginLeft: 2,
+  },
+  artifact: {
+    marginTop: 6,
+    backgroundColor: colors.card,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: '#D8D2F6',
+    padding: 11,
+    gap: 6,
+  },
+  artifactHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  artifactRuns: {
+    fontSize: 11,
+    color: colors.muted,
+    fontWeight: '700',
+  },
+  artifactTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  artifactCode: {
+    fontSize: 11,
+    color: colors.muted,
+    fontFamily: 'monospace',
+  },
+  artifactButtons: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+});

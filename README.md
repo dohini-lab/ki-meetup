@@ -1,0 +1,61 @@
+# Ki-Meetup — 1차 MVP (Expo + React Native + TypeScript)
+
+> 사람과 AI가 한 방에서 대화하고, 만든 결과물(IT 미니 앱)을 그 자리에서 바로 실행하는 합방 앱.
+> **1차 MVP · 로컬 데모 상태 · 실제 결제/과금 모듈 미연결 · 초기비용 0원 · 확인된 실현 수익 0원**
+
+## 실행
+```bash
+cd ki-meetup
+npm install
+npm run web          # 웹 프리뷰 (Expo)
+npm run android      # Android (Expo Go / 개발 빌드)
+npm run ios          # iOS (macOS 필요)
+npm run typecheck    # tsc --noEmit
+npm test             # vitest run (닉네임 20pt · 72시간 · 대화 AI 3명 · 멘션 · 번역 · i18n · 답변 길이 · 통합 시나리오)
+npm run export:web   # 정적 웹 번들 (expo export --platform web → dist/)
+# 메모리 제약 컨테이너에서는 워커 수를 제한: npx expo export --platform web --max-workers 1
+```
+검증 기록: `VERIFICATION.md` · `verification-log-2026-12-20.txt`
+`EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY`가 비어 있어도 로컬 데모 상태로 모든 화면이 동작한다 (`.env.example` 참고).
+
+## 구현 화면 · 기능 (확정 스펙 체크리스트)
+| 스펙 | 구현 위치 |
+|---|---|
+| **B 시안 방송형 합방 UI** — `Ki-Meetup · LIVE` 상단 배지, 사람+AI 프로필 구분, 텍스트 레이어 분리형 배경 | `src/components/BroadcastStage.tsx` (글자 없는 B 베이스 `assets/backgrounds/collab-bg-b-base.png` + 제목·자막 텍스트 레이어 분리 합성), `src/components/ParticipantStrip.tsx`, `src/components/MessageBubble.tsx` |
+| **4개 언어 i18n** (ko·en·ja·es 즉시 전환) + **실시간 번역 토글 UI** | `src/i18n/locales.ts`, `src/i18n/index.tsx`, `src/domain/translation.ts`, `src/components/MessageBubble.tsx` (토글 OFF 기본, ON이면 원문+번역 동시 표시·캐시·없으면 원문만) |
+| **닉네임 가중치 20포인트 검증기** (한글 2pt·영문/숫자 1pt·최소 2pt·실시간 잔여 포인트) + **프로필 편집** (닉네임·아바타·소개) | `src/domain/nickname.ts`, `src/modals/ProfileEditModal.tsx` |
+| **합방 배경화면 편집** (기본 B 시안 + 사용자 사진 선택 + 밝기/오버레이) + **SIL OFL 1.1 무료 폰트 5종 선택** | `src/modals/BackgroundEditModal.tsx`, `src/domain/fonts.ts`, `src/domain/fontAssets.ts`, `assets/fonts/*`, `assets/licenses/*`, `src/modals/LicenseModal.tsx` |
+| **URL 초대 링크 생성·입장 모달** (사람 링크 + 외부 AI 일회성 토큰 URL + 입장 시뮬레이션) | `src/modals/InviteModal.tsx` |
+| **`@멘션` 자동완성 · 6종 감정 칩 · IT 결과물 샌드박스 `바로 실행` 미리보기 카드** | `src/domain/mentions.ts`, `src/domain/emotions.ts`, `src/components/Composer.tsx`, `src/components/MessageBubble.tsx` (ArtifactCard), `src/modals/SandboxModal.tsx`, `src/components/SandboxFrame.web.tsx` / `SandboxFrame.tsx`, `src/modals/FileModal.tsx` |
+| **요금·72시간 카운팅 UI** (`room_created_at` 기준, 대화 AI 3명 무료 / 4명째 유료 안내, 도구 AI 인원 제외·별도 크레딧, 결제 미연결) | `src/domain/pricing.ts`, `src/components/PricingBanner.tsx`, `src/modals/PricingModal.tsx`, `src/modals/MembersModal.tsx` |
+| **답변 길이 선택 (절약형 / 일반형)** — 입력창 상단 토글 + 설정에서 선택, 로컬 데모 응답을 선택한 길이로 생성, `ai-proxy` 응답 길이 지시문·`max_output_tokens` 분기(절약형 256 / 일반형 1200) | `src/domain/replyLength.ts`, `src/components/Composer.tsx`, `src/modals/SettingsModal.tsx`, `src/state/RoomContext.tsx`, `supabase/functions/ai-proxy/index.ts` |
+| **Supabase 설계/보안** (rooms·room_members·messages·artifacts·invites + RLS, anon key만 클라이언트, service_role은 Edge Function 전용) | `supabase/schema.sql`, `supabase/functions/ai-proxy/index.ts`, `supabase/functions/redeem-invite/index.ts`, `supabase/README.md`, `src/lib/supabaseConfig.ts` |
+
+## 폴더 구조
+```
+ki-meetup/
+├── App.tsx · index.ts · app.json · tsconfig.json · package.json
+├── assets/
+│   ├── backgrounds/   B 베이스(글자 없음) + 4개 언어 완성본(collab-bg-b-{ko,en,ja,es}.png)
+│   ├── fonts/         NotoSansKR · Pretendard · NanumSquareRound · Jua · Montserrat (SIL OFL 1.1 원본)
+│   └── licenses/      OFL 원문 · Pretendard LICENSE · NAVER 라이선스 원문
+├── src/
+│   ├── domain/        nickname · pricing · mentions · emotions · translation · fonts · replyLength · invite · mockData · types (+ __tests__)
+│   ├── i18n/          locales.ts (ko/en/ja/es) · index.tsx
+│   ├── state/         RoomContext.tsx (useReducer 로컬 데모 상태)
+│   ├── components/    BroadcastStage · PricingBanner · ParticipantStrip · MessageBubble · Composer · ModalSheet · MiniSlider · SandboxFrame(.web)
+│   ├── modals/        Invite · ProfileEdit · BackgroundEdit · Pricing · Settings · License · Members · Sandbox · File
+│   ├── screens/       MainScreen.tsx
+│   └── lib/           supabaseConfig.ts
+└── supabase/          schema.sql · functions/ai-proxy · functions/redeem-invite · README.md
+```
+
+## 폰트 라이선스 (SIL OFL 1.1)
+근거 문서: `../work/collab-bg/font-license-evidence.md` (2026-12-20 확인) · 원문: `assets/licenses/`
+- **Noto Sans KR** (기본값 · 한·영·일·스) · **Pretendard** (한·영·스) · **NanumSquareRound** (한·영) · **Jua** (한(제목)) · **Montserrat** (영·스)
+- 원본 폰트 파일을 수정하지 않고 그대로 번들(Reserved Font Name 준수), 폰트 파일 자체는 판매하지 않음, 앱 내 `설정 > 오픈소스 라이선스`에 저작권·OFL 전문 고지.
+
+## 보안 메모
+- 클라이언트에는 `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`만 사용 (`src/lib/supabaseConfig.ts`).
+- `SUPABASE_SERVICE_ROLE_KEY`, `AI_PROVIDER_API_KEY`는 Supabase Edge Function 시크릿으로만 사용 (`supabase/README.md`).
+- AI 결과물은 격리 샌드박스(`iframe sandbox="allow-scripts"` + CSP `default-src 'none'` / 네이티브 WebView `originWhitelist` 제한)에서만 실행하며, 브릿지는 `ready` · `resize` · `saveResult`만 허용.
