@@ -372,6 +372,46 @@ revoke all on function public.join_shared_room(text, text) from public;
 grant execute on function public.join_shared_room(text, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- 7-2. 호스트 참여자 내보내기 RPC (참여자 관리 → 내보내기)
+--      · 방장(is_room_owner)만 호출 가능
+--      · 방장 본인(owner 행)은 내보낼 수 없다 (CANNOT_KICK_OWNER)
+--      · 성공 시 room_members 행을 삭제하고 true 반환 (Realtime DELETE 로 다른 기기에도 반영)
+-- ---------------------------------------------------------------------------
+create or replace function public.kick_room_member(p_room_id uuid, p_member_id uuid)
+returns boolean
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_target public.room_members%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'AUTH_REQUIRED' using errcode = 'P0001';
+  end if;
+  if not public.is_room_owner(p_room_id) then
+    raise exception 'NOT_ROOM_OWNER' using errcode = 'P0001';
+  end if;
+
+  select * into v_target
+    from public.room_members m
+    where m.id = p_member_id and m.room_id = p_room_id;
+  if not found then
+    raise exception 'MEMBER_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  if v_target.is_owner or v_target.user_id = v_uid then
+    raise exception 'CANNOT_KICK_OWNER' using errcode = 'P0001';
+  end if;
+
+  delete from public.room_members m
+    where m.id = p_member_id and m.room_id = p_room_id;
+  return true;
+end;
+$$;
+
+revoke all on function public.kick_room_member(uuid, uuid) from public;
+grant execute on function public.kick_room_member(uuid, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- 8. Row Level Security
 -- ---------------------------------------------------------------------------
 alter table public.profiles enable row level security;
@@ -389,6 +429,7 @@ grant execute on function public.is_room_member(uuid) to authenticated;
 grant execute on function public.is_room_owner(uuid) to authenticated;
 grant execute on function public.room_pricing_status(uuid) to authenticated;
 grant execute on function public.join_shared_room(text, text) to authenticated;
+grant execute on function public.kick_room_member(uuid, uuid) to authenticated;
 
 -- profiles: 본인만 읽기/쓰기
 drop policy if exists profiles_select_own on public.profiles;
@@ -441,11 +482,17 @@ create policy room_members_update_owner_or_self on public.room_members
   using (public.is_room_owner(room_id) or user_id = auth.uid())
   with check (public.is_room_owner(room_id) or user_id = auth.uid());
 
+-- 삭제: 방장은 자기 자신(owner 행)을 제외한 다른 멤버를 내보낼 수 있고,
+--       방장이 아닌 사람은 본인(게스트) 행만 나갈 수 있다.
 drop policy if exists room_members_delete_owner_or_self on public.room_members;
 create policy room_members_delete_owner_or_self on public.room_members
   for delete to authenticated
   using (
-    public.is_room_owner(room_id)
+    (
+      public.is_room_owner(room_id)
+      and is_owner = false
+      and user_id is distinct from auth.uid()
+    )
     or (user_id = auth.uid() and role = 'human' and is_owner = false)
   );
 
@@ -563,6 +610,10 @@ create policy artifacts_member on storage.objects
 -- ---------------------------------------------------------------------------
 -- 10. Realtime (postgres_changes) — 같은 방 메시지·멤버·방 설정 실시간 동기화
 -- ---------------------------------------------------------------------------
+-- DELETE 이벤트의 old 레코드에도 room_id 등 모든 컬럼이 실려야
+-- `room_members` 의 room_id=eq.<id> Realtime 필터가 삭제(호스트 내보내기)를 다른 기기에 전달한다.
+alter table public.room_members replica identity full;
+
 do $$
 begin
   if not exists (select 1 from pg_publication_tables

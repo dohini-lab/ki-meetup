@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { countDialogueAIs, getTrialStatus } from '../pricing';
-import { initRoomState, ROOM_TITLE_MAX, roomReducer, type RoomState } from '../../state/RoomContext';
+import { canRemoveMember, initRoomState, ROOM_TITLE_MAX, roomReducer, type RoomState } from '../../state/RoomContext';
 
 const NOW = new Date('2026-12-20T05:00:00.000Z').getTime(); // 2026-12-20 14:00 KST
 
@@ -103,10 +103,35 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
     expect(next.members.some((m) => m.id === 'tool_new')).toBe(true);
   });
 
-  it('사람 멤버는 데모에서 내보낼 수 없다', () => {
+  it('호스트는 자기 자신을 제외한 사람 참여자를 내보낼 수 있고, 자기 자신은 내보낼 수 없다', () => {
     const state = fresh();
-    const next = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'u_minji' });
-    expect(next).toBe(state);
+    // 방장(u_kiwi)은 다른 사람 참여자(민지)를 내보낼 수 있다
+    expect(canRemoveMember(state.members, 'u_kiwi', 'u_minji')).toBe(true);
+    const removed = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'u_minji' });
+    expect(removed.members.some((m) => m.id === 'u_minji')).toBe(false);
+    expect(removed.members.some((m) => m.id === 'u_kiwi')).toBe(true);
+
+    // 방장 본인(owner 행)은 내보낼 수 없다
+    expect(canRemoveMember(state.members, 'u_kiwi', 'u_kiwi')).toBe(false);
+    const selfKick = roomReducer(state, { type: 'REMOVE_MEMBER', memberId: 'u_kiwi' });
+    expect(selfKick).toBe(state);
+
+    // AI 게스트·도구 AI도 호스트가 내보낼 수 있다
+    expect(canRemoveMember(state.members, 'u_kiwi', 'ai_pickle')).toBe(true);
+    expect(canRemoveMember(state.members, 'u_kiwi', 'tool_kling')).toBe(true);
+  });
+
+  it('방장이 아닌 참여자는 다른 사람을 내보낼 수 없다', () => {
+    const state = fresh();
+    const guestView = {
+      ...state,
+      members: state.members.map((m) => (m.id === 'u_kiwi' ? { ...m, isOwner: false } : m)),
+    };
+    expect(canRemoveMember(guestView.members, 'u_minji', 'u_kiwi')).toBe(false);
+    expect(canRemoveMember(guestView.members, 'u_kiwi', 'u_minji')).toBe(false);
+    expect(roomReducer(guestView, { type: 'REMOVE_MEMBER', memberId: 'u_minji' })).toBe(guestView);
+    // AI 멤버 제거는 기존처럼 허용
+    expect(canRemoveMember(guestView.members, 'u_kiwi', 'ai_pickle')).toBe(true);
   });
 
   it('프로필 편집: 유효한 닉네임만 반영된다', () => {

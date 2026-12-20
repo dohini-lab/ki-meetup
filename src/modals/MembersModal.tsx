@@ -27,8 +27,9 @@ export function MembersModal({
   onOpenPlans: () => void;
 }) {
   const { t } = useI18n();
-  const { members, addMember, removeMember } = useRoom();
-  const [notice, setNotice] = useState<{ text: string; paywall?: boolean } | null>(null);
+  const { members, addMember, removeMember, me } = useRoom();
+  const [notice, setNotice] = useState<{ text: string; paywall?: boolean; error?: boolean } | null>(null);
+  const isHost = Boolean(me.isOwner);
   const capacity = getDialogueAiCapacity(members);
 
   const presetToMember = (preset: MemberPreset): Member => ({
@@ -54,9 +55,13 @@ export function MembersModal({
     }
   };
 
-  const remove = (member: Member) => {
-    removeMember(member.id);
-    setNotice({ text: t('removedMember', { name: member.name }) });
+  const remove = async (member: Member) => {
+    const ok = await removeMember(member.id);
+    if (ok) {
+      setNotice({ text: t('removedMember', { name: member.name }) });
+    } else {
+      setNotice({ text: t('removeFailed'), error: true });
+    }
   };
 
   return (
@@ -86,12 +91,12 @@ export function MembersModal({
           style={[
             styles.notice,
             {
-              backgroundColor: notice.paywall ? colors.coralSoft : colors.mint,
-              borderColor: notice.paywall ? '#F3C4BE' : colors.borderStrong,
+              backgroundColor: notice.paywall || notice.error ? colors.coralSoft : colors.mint,
+              borderColor: notice.paywall || notice.error ? '#F3C4BE' : colors.borderStrong,
             },
           ]}
         >
-          <Text style={[styles.noticeText, { color: notice.paywall ? colors.coral : colors.teal }]}>
+          <Text style={[styles.noticeText, { color: notice.paywall || notice.error ? colors.coral : colors.teal }]}>
             {notice.text}
           </Text>
           {notice.paywall ? (
@@ -124,8 +129,24 @@ export function MembersModal({
                     ) : null}
                   </View>
                 </View>
-                {m.kind !== 'human' ? (
-                  <AppButton small tone="ghost" label={t('remove')} onPress={() => remove(m)} />
+                {isHost ? (
+                  !m.isOwner && m.id !== me.id ? (
+                    <AppButton
+                      small
+                      tone="ghost"
+                      label={t('remove')}
+                      testID={`remove_member_${m.id}`}
+                      onPress={() => void remove(m)}
+                    />
+                  ) : null
+                ) : m.kind !== 'human' ? (
+                  <AppButton
+                    small
+                    tone="ghost"
+                    label={t('remove')}
+                    testID={`remove_member_${m.id}`}
+                    onPress={() => void remove(m)}
+                  />
                 ) : null}
               </View>
             );

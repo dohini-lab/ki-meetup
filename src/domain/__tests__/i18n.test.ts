@@ -96,6 +96,13 @@ describe('4개 언어 i18n (ko · en · ja · es)', () => {
     expect(isDefaultNickname('김키위')).toBe(false);
   });
 
+  it('참여자 내보내기 버튼 라벨이 4개 언어 확정 문안과 일치한다', () => {
+    expect(ko.remove).toBe('내보내기');
+    expect(DICTIONARIES.en.remove).toBe('Remove');
+    expect(DICTIONARIES.ja.remove).toBe('削除');
+    expect(DICTIONARIES.es.remove).toBe('Quitar');
+  });
+
   it('확정 문안 키 확인: 요금·72시간·닉네임 안내', () => {
     expect(ko.specFreeBody).toContain('72시간');
     expect(ko.specFreeBody).toContain('AI 게스트 2명');

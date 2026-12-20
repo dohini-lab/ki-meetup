@@ -228,6 +228,7 @@ export const ko = {
   candidateHiggsfield: '힉스필드 (도구 AI · 3크레딧/회)',
   addedMember: '{name} 님을 추가했어요',
   removedMember: '{name} 님을 내보냈어요',
+  removeFailed: '내보내지 못했어요. 방장만 다른 참여자를 내보낼 수 있어요.',
 
   // settings
   settingsTitle: '설정',
@@ -470,6 +471,7 @@ export const en: Record<TranslationKey, string> = {
   candidateHiggsfield: 'Higgsfield (tool AI · 3 credits/run)',
   addedMember: 'Added {name}',
   removedMember: 'Removed {name}',
+  removeFailed: "Couldn't remove. Only the host can remove other participants.",
 
   settingsTitle: 'Settings',
   languageSection: 'Language',
@@ -698,7 +700,7 @@ export const ja: Record<TranslationKey, string> = {
   membersTitle: '参加者の管理',
   addDialogueAi: 'AIゲストを招待',
   addToolAi: 'ツールAIを追加',
-  remove: '退出させる',
+  remove: '削除',
   externalBadge: '外部AI',
   limitNote: 'AIゲストは2人まで無料です。3人目からは有料プランが必要です。',
   candidatePickle: 'Pickle',
@@ -707,7 +709,8 @@ export const ja: Record<TranslationKey, string> = {
   candidateKling: 'Kling（ツールAI・5クレジット/回）',
   candidateHiggsfield: 'Higgsfield（ツールAI・3クレジット/回）',
   addedMember: '{name}を追加しました',
-  removedMember: '{name}を退出させました',
+  removedMember: '{name}を削除しました',
+  removeFailed: '削除できませんでした。ホストだけが他の参加者を削除できます。',
 
   settingsTitle: '設定',
   languageSection: '言語',
@@ -940,7 +943,7 @@ export const es: Record<TranslationKey, string> = {
   membersTitle: 'Gestionar participantes',
   addDialogueAi: 'Invitar a una IA invitada',
   addToolAi: 'Añadir IA de herramientas',
-  remove: 'Expulsar',
+  remove: 'Quitar',
   externalBadge: 'IA externa',
   limitNote: 'Hasta 2 IA invitadas son gratis. La 3.ª requiere un plan de pago.',
   candidatePickle: 'Pickle',
@@ -949,7 +952,8 @@ export const es: Record<TranslationKey, string> = {
   candidateKling: 'Kling (IA de herramientas · 5 créditos/uso)',
   candidateHiggsfield: 'Higgsfield (IA de herramientas · 3 créditos/uso)',
   addedMember: 'Se añadió a {name}',
-  removedMember: 'Se expulsó a {name}',
+  removedMember: 'Se quitó a {name}',
+  removeFailed: 'No se pudo quitar. Solo el anfitrión puede quitar a otros participantes.',
 
   settingsTitle: 'Ajustes',
   languageSection: 'Idioma',

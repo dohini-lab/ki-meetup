@@ -52,6 +52,24 @@ function currentMeId(state: RoomState): string {
   return state.meId ?? ME_ID;
 }
 
+/**
+ * 참여자 내보내기 가능 여부 (리듀서·컨텍스트 공용)
+ *  - 방장 본인(owner 행)과 자기 자신은 내보낼 수 없다.
+ *  - 사람 참여자는 방장(호스트)만 내보낼 수 있고, AI 게스트·도구 AI는 기존처럼 제거할 수 있다.
+ */
+export function canRemoveMember(
+  members: readonly Member[],
+  meId: string,
+  targetId: string,
+): boolean {
+  const target = members.find((m) => m.id === targetId);
+  if (!target) return false;
+  if (targetId === meId || target.isOwner) return false;
+  const me = members.find((m) => m.id === meId);
+  if (target.kind === 'human' && !me?.isOwner) return false;
+  return true;
+}
+
 /** 라이브 연결 중(멤버 0명)에만 쓰이는 빈 내 프로필 — 데모 이름을 노출하지 않는다 */
 const EMPTY_ME: Member = { id: '', kind: 'human', name: '', color: '#2F8F83' };
 
@@ -234,9 +252,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
     }
 
     case 'REMOVE_MEMBER': {
-      const target = state.members.find((m) => m.id === action.memberId);
-      if (!target) return state;
-      if (target.kind === 'human') return state; // 사람 멤버는 이 데모에서 내보내기 대상이 아님
+      if (!canRemoveMember(state.members, currentMeId(state), action.memberId)) return state;
       return { ...state, members: state.members.filter((m) => m.id !== action.memberId) };
     }
 
@@ -424,7 +440,7 @@ export interface RoomContextValue {
   sendMessage: (text: string, locale: Locale, emotion?: EmotionId, attachments?: MessageAttachment[]) => void;
   setEmotion: (memberId: string, emotion: EmotionId) => void;
   addMember: (member: Member) => boolean;
-  removeMember: (memberId: string) => void;
+  removeMember: (memberId: string) => Promise<boolean>;
   updateProfile: (patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'emotion'>>) => void;
   setBackground: (patch: Partial<BackgroundSettings>) => void;
   setRoomTitle: (title: string) => void;
@@ -616,9 +632,20 @@ export function RoomProvider({
     [state.members],
   );
 
-  const removeMember = useCallback((memberId: string) => {
-    dispatch({ type: 'REMOVE_MEMBER', memberId });
-  }, []);
+  const removeMember = useCallback(
+    async (memberId: string): Promise<boolean> => {
+      const activeMeId = liveRef.current?.meMemberId ?? meId;
+      if (!canRemoveMember(stateRef.current.members, activeMeId, memberId)) return false;
+      const conn = liveRef.current;
+      if (conn) {
+        const ok = await conn.kickMember(memberId);
+        if (!ok) return false;
+      }
+      dispatch({ type: 'REMOVE_MEMBER', memberId });
+      return true;
+    },
+    [meId],
+  );
 
   const updateProfile = useCallback(
     (patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'emotion'>>) => {

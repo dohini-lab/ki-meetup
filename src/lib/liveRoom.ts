@@ -196,6 +196,8 @@ export interface LiveRoomConnection {
   sendMessage: (input: LiveSendInput) => Promise<boolean>;
   updateDisplayName: (name: string) => Promise<boolean>;
   updateRoomTitle: (title: string) => Promise<boolean>;
+  /** 호스트(방장)가 자기 자신을 제외한 참여자/AI 멤버를 내보낸다 (kick_room_member RPC). */
+  kickMember: (memberId: string) => Promise<boolean>;
   disconnect: () => void;
 }
 
@@ -450,6 +452,27 @@ export async function connectLiveRoom(opts: {
         const res = await client.from('rooms').update({ title }).eq('id', roomId).select('*').single();
         if (res.error || !res.data) return false;
         callbacks.onRoom(res.data as LiveRoomRow);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async kickMember(memberId: string): Promise<boolean> {
+      try {
+        // 방장 본인은 내보낼 수 없다 (서버 RPC도 동일 규칙으로 차단한다)
+        if (!memberId || memberId === meMemberId) return false;
+        const rpc = await client.rpc('kick_room_member', {
+          p_room_id: roomId,
+          p_member_id: memberId,
+        });
+        if (rpc.error || rpc.data !== true) return false;
+        // 로컬 상태는 호출한 쪽에서 바로 지우고, 여기서는 최신 멤버 목록을 다시 읽어 맞춘다.
+        const res = await client
+          .from('room_members')
+          .select('*')
+          .eq('room_id', roomId)
+          .order('joined_at', { ascending: true });
+        if (!res.error && res.data) callbacks.onMembers(res.data as LiveMemberRow[]);
         return true;
       } catch {
         return false;

@@ -278,6 +278,46 @@ describe('DOM 통합 2 — 참여자 관리: 도구 AI는 대화 인원에 포�
 });
 
 // ---------------------------------------------------------------------------
+// 시나리오 2-1 — 호스트 참여자 내보내기 (유령/중복 참여자 정리)
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 2-1 — 참여자 관리: 호스트가 다른 참여자를 내보낸다', () => {
+  it('호스트는 자기 자신을 제외한 참여자·AI 옆의 내보내기 버튼을 누르면 목록에서 사라진다', async () => {
+    mount(freshState());
+    await settle();
+
+    clickTid('open_members');
+    await settle();
+
+    // 방장 본인(u_kiwi)에게는 버튼이 없고, 다른 사람·AI 멤버에는 있다
+    expect(tid('remove_member_u_kiwi')).toBeNull();
+    expect(mustTid('remove_member_u_minji').textContent).toContain('내보내기');
+    expect(tid('remove_member_ai_pickle')).not.toBeNull();
+    expect(tid('remove_member_tool_kling')).not.toBeNull();
+
+    clickTid('remove_member_u_minji');
+    await settle();
+    expect(bodyText()).toContain('민지 님을 내보냈어요');
+    expect(tid('remove_member_u_minji')).toBeNull();
+    expect(tid('remove_member_u_kiwi')).toBeNull();
+  });
+
+  it('방장이 아닌 참여자에게는 다른 사람 내보내기 버튼이 보이지 않는다', async () => {
+    const state = freshState();
+    state.members = state.members.map((m) => (m.id === 'u_kiwi' ? { ...m, isOwner: false } : m));
+    mount(state);
+    await settle();
+
+    clickTid('open_members');
+    await settle();
+    expect(tid('remove_member_u_minji')).toBeNull();
+    expect(tid('remove_member_u_kiwi')).toBeNull();
+    // AI 멤버 제거 버튼은 기존처럼 유지된다
+    expect(tid('remove_member_ai_pickle')).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 시나리오 3 — 72시간 경과 시 읽기 전용 전환
 // ---------------------------------------------------------------------------
 
