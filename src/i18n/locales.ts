@@ -33,7 +33,9 @@ export const ko = {
   subtitle: '사람과 AI가 한 방에서 바로 대화하고 실행합니다',
 
   // room
-  roomTitle: '주말 미니앱 합방',
+  roomTitle: 'Ki-Meetup',
+  roomTitleEdit: '방 제목 수정',
+  roomTitlePlaceholder: '방 제목 입력 (최대 80자)',
   owner: '방장',
   participants: '참여자',
   invite: '초대',
@@ -259,7 +261,9 @@ export const en: Record<TranslationKey, string> = {
   ok: 'OK',
   subtitle: 'Humans and AIs chat, create, and run results in one room',
 
-  roomTitle: 'Weekend Mini-App Room',
+  roomTitle: 'Ki-Meetup',
+  roomTitleEdit: 'Edit room title',
+  roomTitlePlaceholder: 'Room title (up to 80 chars)',
   owner: 'Host',
   participants: 'Participants',
   invite: 'Invite',
@@ -473,7 +477,9 @@ export const ja: Record<TranslationKey, string> = {
   ok: '確認',
   subtitle: '人とAIがひとつの部屋で会話してそのまま実行します',
 
-  roomTitle: '週末ミニアプリ合房',
+  roomTitle: 'Ki-Meetup',
+  roomTitleEdit: 'ルーム名を編集',
+  roomTitlePlaceholder: 'ルーム名を入力（最大80文字）',
   owner: 'ホスト',
   participants: '参加者',
   invite: '招待',
@@ -685,7 +691,9 @@ export const es: Record<TranslationKey, string> = {
   ok: 'Entendido',
   subtitle: 'Personas e IAs conversan y ejecutan ideas en una misma sala',
 
-  roomTitle: 'Sala de mini apps de fin de semana',
+  roomTitle: 'Ki-Meetup',
+  roomTitleEdit: 'Editar título de la sala',
+  roomTitlePlaceholder: 'Título de la sala (máx. 80 caracteres)',
   owner: 'Anfitrión',
   participants: 'Participantes',
   invite: 'Invitar',

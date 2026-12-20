@@ -356,6 +356,49 @@ describe('DOM 통합 4 — 프로필 편집: 닉네임 20포인트 경계값', (
 });
 
 // ---------------------------------------------------------------------------
+// 시나리오 4-2 — 방 제목: 기본 Ki-Meetup, ✏️ 버튼으로 바로 수정·저장
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 4-2 — 방 제목 편집', () => {
+  it('✏️ 버튼을 누르면 제목 입력칸이 열리고 저장하면 메인 화면에 반영되며, 빈 제목은 저장되지 않는다', async () => {
+    mount(freshState());
+    await settle();
+
+    expect(mustTid('room_title_text').textContent).toBe('Ki-Meetup');
+    expect(mustTid('room_title_edit').textContent).toContain('✏️');
+
+    // ✏️ → 입력칸이 열리고 현재 제목이 채워져 있다
+    clickTid('room_title_edit');
+    await settle();
+    const input = mustTid<HTMLInputElement>('room_title_input');
+    expect(input.value).toBe('Ki-Meetup');
+
+    // 고쳐서 저장 → 화면에 반영되고 입력칸이 닫힌다
+    typeInto(input, '주말 키위 합방');
+    clickTid('room_title_save');
+    await settle();
+    expect(tid('room_title_input')).toBeNull();
+    expect(mustTid('room_title_text').textContent).toBe('주말 키위 합방');
+    expect(bodyText()).toContain('주말 키위 합방');
+
+    // 공백만 입력하면 저장되지 않고 편집 상태가 유지된다
+    clickTid('room_title_edit');
+    await settle();
+    expect(mustTid<HTMLInputElement>('room_title_input').value).toBe('주말 키위 합방');
+    typeInto(mustTid<HTMLInputElement>('room_title_input'), '   ');
+    clickTid('room_title_save');
+    await settle();
+    expect(tid('room_title_input')).not.toBeNull();
+
+    // 취소하면 바꾸기 전 제목이 그대로 남는다
+    clickTid('room_title_cancel');
+    await settle();
+    expect(tid('room_title_input')).toBeNull();
+    expect(mustTid('room_title_text').textContent).toBe('주말 키위 합방');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 시나리오 5 — 4개 언어 i18n 즉시 전환 + 실시간 번역 토글
 // ---------------------------------------------------------------------------
 

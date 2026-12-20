@@ -288,7 +288,7 @@ export function createDemoState(nowMs: number = Date.now(), roomAgeMs: number = 
 
   const room: Room = {
     id: DEMO_ROOM_ID,
-    title: '주말 미니앱 합방',
+    title: 'Ki-Meetup',
     ownerId: ME_ID,
     room_created_at: new Date(now - roomAgeMs).toISOString(),
     inviteCode: 'KIWI-7X2K',

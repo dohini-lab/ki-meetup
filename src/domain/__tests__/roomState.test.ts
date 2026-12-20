@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { countDialogueAIs, getTrialStatus } from '../pricing';
-import { initRoomState, roomReducer, type RoomState } from '../../state/RoomContext';
+import { initRoomState, ROOM_TITLE_MAX, roomReducer, type RoomState } from '../../state/RoomContext';
 
 const NOW = new Date('2026-12-20T05:00:00.000Z').getTime(); // 2026-12-20 14:00 KST
 
@@ -130,6 +130,24 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
     expect(banned).toBe(state);
   });
 
+  it('방 제목 수정: 앞뒤 공백을 정리해 반영하고, 빈 제목·80자 초과는 차단한다', () => {
+    const state = fresh();
+    expect(state.room.title).toBe('Ki-Meetup');
+
+    const renamed = roomReducer(state, { type: 'SET_ROOM_TITLE', title: '  주말 키위 합방  ' });
+    expect(renamed.room.title).toBe('주말 키위 합방');
+    expect(renamed.members).toBe(state.members); // 대화·멤버는 그대로
+    expect(renamed.messages).toBe(state.messages);
+
+    expect(roomReducer(state, { type: 'SET_ROOM_TITLE', title: '   ' })).toBe(state);
+    expect(roomReducer(state, { type: 'SET_ROOM_TITLE', title: '가'.repeat(ROOM_TITLE_MAX + 1) })).toBe(state);
+    expect(roomReducer(state, { type: 'SET_ROOM_TITLE', title: '가'.repeat(ROOM_TITLE_MAX) }).room.title).toHaveLength(
+      ROOM_TITLE_MAX,
+    );
+    // 같은 제목이면 상태를 그대로 둔다
+    expect(roomReducer(state, { type: 'SET_ROOM_TITLE', title: 'Ki-Meetup' })).toBe(state);
+  });
+
   it('배경·폰트·번역 토글·초대 토큰·결과물 상태가 갱신된다', () => {
     let state = fresh();
 
@@ -179,16 +197,18 @@ describe('방 상태 리듀서 — 정책이 실제 상태 변경에 적용된�
     expect(getTrialStatus(state.room.room_created_at, NOW).expired).toBe(true);
   });
 
-  it('데모 초기화: 대화·멤버는 되돌리고 배경·번역 설정은 유지', () => {
+  it('데모 초기화: 대화·멤버는 되돌리고 배경·번역·방 제목 설정은 유지', () => {
     let state = fresh();
     state = roomReducer(state, { type: 'SET_BACKGROUND', patch: { fontId: 'montserrat' } });
     state = roomReducer(state, { type: 'SET_TRANSLATE', enabled: true });
+    state = roomReducer(state, { type: 'SET_ROOM_TITLE', title: '키위 합방' });
     state = roomReducer(state, { type: 'SEND_MESSAGE', text: '추가 메시지', locale: 'ko', now: NOW });
     expect(state.messages).toHaveLength(6);
 
     const reset = roomReducer(state, { type: 'RESET_DEMO', now: NOW });
     expect(reset.messages).toHaveLength(5);
     expect(reset.members).toHaveLength(7);
+    expect(reset.room.title).toBe('키위 합방');
     expect(reset.room.background.fontId).toBe('montserrat');
     expect(reset.room.translateEnabled).toBe(true);
     expect(getTrialStatus(reset.room.room_created_at, NOW).remainingHours).toBe(21);

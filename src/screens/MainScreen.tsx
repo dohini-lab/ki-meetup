@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
@@ -27,16 +28,18 @@ import { PricingModal } from '../modals/PricingModal';
 import { ProfileEditModal } from '../modals/ProfileEditModal';
 import { SandboxModal } from '../modals/SandboxModal';
 import { SettingsModal } from '../modals/SettingsModal';
-import { useRoom } from '../state/RoomContext';
+import { ROOM_TITLE_MAX, useRoom } from '../state/RoomContext';
 import { colors, radii, SYSTEM_FONT } from '../theme';
 
 export function MainScreen() {
   const { t, locale } = useI18n();
-  const { room, members, messages, artifacts, me, toggleTranslate } = useRoom();
+  const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle } = useRoom();
   const now = useNow(30000);
   const composerRef = useRef<ComposerHandle>(null);
 
   const [inviteVisible, setInviteVisible] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(room.title);
   const [profileVisible, setProfileVisible] = useState(false);
   const [backgroundVisible, setBackgroundVisible] = useState(false);
   const [pricingVisible, setPricingVisible] = useState(false);
@@ -64,6 +67,24 @@ export function MainScreen() {
   const requestChanges = useCallback((memberName: string) => {
     if (memberName) composerRef.current?.insertMention(memberName);
   }, []);
+
+  const startEditTitle = useCallback(() => {
+    setTitleDraft(room.title || t('roomTitle'));
+    setEditingTitle(true);
+  }, [room.title, t]);
+
+  const cancelEditTitle = useCallback(() => {
+    setEditingTitle(false);
+  }, []);
+
+  const saveRoomTitle = useCallback(() => {
+    const next = titleDraft.trim().slice(0, ROOM_TITLE_MAX);
+    if (!next) return; // 빈 제목은 저장하지 않음
+    setRoomTitle(next);
+    setEditingTitle(false);
+  }, [titleDraft, setRoomTitle]);
+
+  const titleTrimmed = titleDraft.trim();
 
   return (
     <View style={styles.root}>
@@ -157,9 +178,57 @@ export function MainScreen() {
           {/* 방 헤더 + 초대 + 번역 토글 */}
           <View style={styles.roomHeader}>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.roomTitle} numberOfLines={1}>
-                {t('roomTitle')}
-              </Text>
+              {editingTitle ? (
+                <View style={styles.titleEditRow}>
+                  <TextInput
+                    testID="room_title_input"
+                    value={titleDraft}
+                    onChangeText={setTitleDraft}
+                    placeholder={t('roomTitlePlaceholder')}
+                    placeholderTextColor={colors.muted}
+                    maxLength={ROOM_TITLE_MAX}
+                    autoFocus
+                    onSubmitEditing={saveRoomTitle}
+                    accessibilityLabel={t('roomTitleEdit')}
+                    style={styles.titleInput}
+                  />
+                  <Pressable
+                    testID="room_title_save"
+                    onPress={saveRoomTitle}
+                    disabled={!titleTrimmed}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('save')}
+                    style={[styles.titleEditBtn, styles.titleSaveBtn, !titleTrimmed && { opacity: 0.4 }]}
+                  >
+                    <Text style={styles.titleSaveText}>✓</Text>
+                  </Pressable>
+                  <Pressable
+                    testID="room_title_cancel"
+                    onPress={cancelEditTitle}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('cancel')}
+                    style={styles.titleEditBtn}
+                  >
+                    <Text style={styles.titleCancelText}>✕</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={styles.roomTitleRow}>
+                  <Text style={[styles.roomTitle, { flexShrink: 1 }]} numberOfLines={1} testID="room_title_text">
+                    {room.title || t('roomTitle')}
+                  </Text>
+                  <Pressable
+                    testID="room_title_edit"
+                    onPress={startEditTitle}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('roomTitleEdit')}
+                    hitSlop={8}
+                    style={styles.titleEditIconBtn}
+                  >
+                    <Text style={styles.titleEditIcon}>✏️</Text>
+                  </Pressable>
+                </View>
+              )}
               <Text style={styles.roomSub} numberOfLines={1}>
                 {t('freeTrial')} · {t('dialogueAiUsage', { n: members.filter((m) => m.kind === 'dialogue_ai').length })}
               </Text>
@@ -372,6 +441,62 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  roomTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  titleEditIconBtn: {
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.mintSoft,
+  },
+  titleEditIcon: {
+    fontSize: 12,
+  },
+  titleEditRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  titleInput: {
+    flex: 1,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.cream,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+    fontFamily: SYSTEM_FONT,
+  },
+  titleEditBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.card,
+  },
+  titleSaveBtn: {
+    backgroundColor: colors.teal,
+    borderColor: colors.teal,
+  },
+  titleSaveText: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: colors.white,
+  },
+  titleCancelText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.muted,
   },
   roomTitle: {
     fontSize: 17,

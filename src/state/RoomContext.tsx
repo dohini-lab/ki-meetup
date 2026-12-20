@@ -28,6 +28,9 @@ export interface RoomState extends DemoState {
   seq: number;
 }
 
+/** 방 제목 최대 길이 (supabase schema: rooms.title 1~80자와 동일) */
+export const ROOM_TITLE_MAX = 80;
+
 export type RoomAction =
   | {
       type: 'SEND_MESSAGE';
@@ -51,6 +54,7 @@ export type RoomAction =
   | { type: 'TOGGLE_TRANSLATE' }
   | { type: 'SET_REPLY_LENGTH'; length: ReplyLength }
   | { type: 'TOGGLE_REPLY_LENGTH' }
+  | { type: 'SET_ROOM_TITLE'; title: string }
   | { type: 'SET_ROOM_CREATED_AT'; iso: string }
   | { type: 'REVOKE_AI_TOKEN' }
   | { type: 'REGENERATE_AI_TOKEN'; token: string }
@@ -191,6 +195,13 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
       };
     }
 
+    case 'SET_ROOM_TITLE': {
+      const title = action.title.trim();
+      if (!title || title.length > ROOM_TITLE_MAX) return state; // 빈 제목·80자 초과 차단
+      if (title === state.room.title) return state;
+      return { ...state, room: { ...state.room, title } };
+    }
+
     case 'SET_ROOM_CREATED_AT': {
       return { ...state, room: { ...state.room, room_created_at: action.iso } };
     }
@@ -232,12 +243,13 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
 
     case 'RESET_DEMO': {
       const fresh = initRoomState(action.now, action.roomAgeMs ?? DEFAULT_ROOM_AGE_MS);
-      // 데모 중 바꾼 배경/폰트/번역/답변 길이 설정은 유지
+      // 데모 중 바꾼 배경/폰트/번역/답변 길이/방 제목 설정은 유지
       return {
         ...fresh,
         room: {
           ...fresh.room,
           id: DEMO_ROOM_ID,
+          title: state.room.title,
           background: state.room.background,
           translateEnabled: state.room.translateEnabled,
           replyLength: state.room.replyLength,
@@ -265,6 +277,7 @@ export interface RoomContextValue {
   removeMember: (memberId: string) => void;
   updateProfile: (patch: Partial<Pick<Member, 'name' | 'avatarUri' | 'avatarRing' | 'color' | 'emotion'>>) => void;
   setBackground: (patch: Partial<BackgroundSettings>) => void;
+  setRoomTitle: (title: string) => void;
   toggleTranslate: () => void;
   setTranslate: (enabled: boolean) => void;
   setReplyLength: (length: ReplyLength) => void;
@@ -322,6 +335,10 @@ export function RoomProvider({
     dispatch({ type: 'SET_BACKGROUND', patch });
   }, []);
 
+  const setRoomTitle = useCallback((title: string) => {
+    dispatch({ type: 'SET_ROOM_TITLE', title });
+  }, []);
+
   const toggleTranslate = useCallback(() => dispatch({ type: 'TOGGLE_TRANSLATE' }), []);
   const setTranslate = useCallback(
     (enabled: boolean) => dispatch({ type: 'SET_TRANSLATE', enabled }),
@@ -354,6 +371,7 @@ export function RoomProvider({
       removeMember,
       updateProfile,
       setBackground,
+      setRoomTitle,
       toggleTranslate,
       setTranslate,
       setReplyLength,
@@ -369,6 +387,7 @@ export function RoomProvider({
       removeMember,
       updateProfile,
       setBackground,
+      setRoomTitle,
       toggleTranslate,
       setTranslate,
       setReplyLength,

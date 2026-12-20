@@ -25,6 +25,7 @@ npm run export:web   # 정적 웹 번들 (expo export --platform web → dist/)
 | 스펙 | 구현 위치 |
 |---|---|
 | **B 시안 방송형 합방 UI** — `Ki-Meetup · LIVE` 상단 배지, 사람+AI 프로필 구분, 텍스트 레이어 분리형 배경 | `src/components/BroadcastStage.tsx` (글자 없는 B 베이스 `assets/backgrounds/collab-bg-b-base.png` + 제목·자막 텍스트 레이어 분리 합성), `src/components/ParticipantStrip.tsx`, `src/components/MessageBubble.tsx` |
+| **방 제목 편집** — 기본 방 제목 `Ki-Meetup`, 메인 화면 방 제목 옆 ✏️ 버튼으로 바로 수정·저장 (1~80자·빈 제목 차단, 데모 초기화 시 유지) | `src/screens/MainScreen.tsx`, `src/state/RoomContext.tsx` (`SET_ROOM_TITLE`), `src/domain/mockData.ts`, `src/i18n/locales.ts` |
 | **4개 언어 i18n** (ko·en·ja·es 즉시 전환) + **실시간 번역 토글 UI** | `src/i18n/locales.ts`, `src/i18n/index.tsx`, `src/domain/translation.ts`, `src/components/MessageBubble.tsx` (토글 OFF 기본, ON이면 원문+번역 동시 표시·캐시·없으면 원문만) |
 | **닉네임 가중치 20포인트 검증기** (한글 2pt·영문/숫자 1pt·최소 2pt·실시간 잔여 포인트) + **프로필 편집** (닉네임·아바타 프로필 설정) | `src/domain/nickname.ts`, `src/modals/ProfileEditModal.tsx` |
 | **아바타 프로필 설정** — 데모 이모지 제거, 기본 실루엣(+ 배지) 아바타, 갤러리 1:1 사진 선택·기본 복원, 테두리 컬러 링 6종(헤더·참여자·말풍선 실시간 반영) | `src/components/Avatar.tsx`, `src/domain/avatar.ts`, `src/modals/ProfileEditModal.tsx` |

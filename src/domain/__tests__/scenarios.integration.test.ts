@@ -349,6 +349,7 @@ describe('통합 시나리오 5 — 4개 언어 i18n 전환', () => {
       expect(dict.subtitle.trim().length).toBeGreaterThan(0);
       expect(dict.timerLabel.trim().length).toBeGreaterThan(0);
       expect(dict.bgEdit.trim().length).toBeGreaterThan(0);
+      expect(dict.roomTitle).toBe('Ki-Meetup');
       seenRoomTitles.add(dict.roomTitle);
 
       // 언어별 @전체 라벨(전체/all/全員/todos)로 대화 AI 전원 응답
@@ -359,8 +360,8 @@ describe('통합 시나리오 5 — 4개 언어 i18n 전환', () => {
       expect(result.autoTurns).toBe(Math.min(3, MAX_AI_AUTO_TURNS));
     }
 
-    // 4개 언어의 방 제목이 서로 다르게 번역되어 있다
-    expect(seenRoomTitles.size).toBe(LOCALES.length);
+    // 방 제목은 4개 언어 모두 서비스명 'Ki-Meetup'으로 동일하게 표시된다
+    expect([...seenRoomTitles]).toEqual(['Ki-Meetup']);
     expect(LOCALES).toEqual(['ko', 'en', 'ja', 'es']);
   });
 });
