@@ -100,3 +100,19 @@ CI=1 npx expo export --platform web --max-workers 1 -> exit 0
   bundle has en finalized concise hint: true
   bundle has es finalized concise hint: true
   bundle has SERVICE_ROLE_KEY: false | service_role: false
+
+=== 초대 링크 실제 라이브 URL 교체 + 무료 한도 대화 AI 2명(총 3명) (2026-12-20 17:05–17:18 KST) ===
+node: /workspace/scratch/kimeet/node/bin/node v26.15.1 (PATH 추가)
+npx tsc --noEmit -> exit 0
+npx vitest run -> exit 0 (19 files, 166 tests passed; invite.test.ts 5 tests new)
+CI=1 npx expo export --platform web --max-workers 1 -> exit 0
+  Web Bundled 12896ms index.ts (337 modules)
+  bundle: dist/_expo/static/js/web/index-11726d7ec931cf67a8d2cd60e8c08137.js (670KB) + index-886dc7f459b9736601e2b54144d9dd61.js (282KB supabase chunk)
+  bundle has dohini-lab.github.io/ki-meetup/: true | ki-meetup.app: false | 4명째: false | 3명 무료: false
+  bundle has escaped '대화 AI {n} / 2명 무료': true | '총 3명': true | '3명째': true
+  bundle has sbp_(prefix): false | SERVICE_ROLE_KEY: false | service_role: false
+remote Supabase gjpkdhskhryvtmkncchc: schema.sql re-applied HTTP 201; ai-proxy v3 ACTIVE; redeem-invite v4 ACTIVE
+  remote check: enforce_dialogue_ai_limit v_count>=2 true | room_pricing_status 2 as free_dialogue_ai_limit true | still >=3 false
+  smoke: ai-proxy no auth -> 401 AUTH_REQUIRED; redeem-invite empty body -> 400 MISSING_CODE
+main 54b1beb pushed; gh-pages 958faa5 pushed; GitHub Pages built 958faa5 (2026-12-20T08:13:14Z)
+live check (?room=verify-invite-tmp, temp room deleted after): invite modal real live URLs OK; pricing copy 2명/총 3명/3명째 OK

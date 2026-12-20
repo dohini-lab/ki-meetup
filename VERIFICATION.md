@@ -166,3 +166,16 @@
 | 스크린샷 | `browser/kimeet-live-room-2026-12-20-165657.png` · `browser/kimeet-live-final-2026-12-20-165919.png` · `browser/kimeet-live-check-2026-12-20-170017.png` |
 | 마무리 상태 | 검증 후 공유 라이브 방(`kiwi-live`)의 테스트 대화·테스트 멤버를 비워 첫 실제 방문자가 방장 `김키위`로 새로 시작하도록 초기화. 공유 URL: https://dohini-lab.github.io/ki-meetup/?room=kiwi-live (파라미터 없이 열어도 같은 방) |
 | 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결, 초기비용 0원) |
+
+## 초대 링크 실제 라이브 URL 교체 · 무료 한도 대화 AI 2명(사람 1 포함 총 3명) (2026-12-20 17:05–17:18 KST)
+| 항목 | 결과 |
+|---|---|
+| 초대 링크 (`src/domain/invite.ts`, `src/modals/InviteModal.tsx`) | 가상 도메인 `https://ki-meetup.app/r/{code}` 제거 → 사람 초대 링크 = 실제 라이브 URL `https://dohini-lab.github.io/ki-meetup/?room={shareCode}` (`KIWI-LIVE` → `kiwi-live` 소문자 정리, DB 규칙 `^[a-z0-9-]{2,40}$`). 웹(https, 로컬 제외, `/`로 끝나는 경로)에서는 현재 페이지 `origin + pathname` 기준, 네이티브·테스트·로컬(http/localhost)·SPA 404 경로는 GitHub Pages 주소로 fallback (`resolveInviteWebBase`). 외부 AI 초대 URL = 사람 초대 링크 + `&as=ai&token={aiInviteToken}` (폐기 시 `token=revoked`) |
+| 무료 한도 2명 | `FREE_DIALOGUE_AI_LIMIT` 3 → **2** (사람 1명 + 대화 AI 2명 = 총 3명, 72시간 무료 · 대화 AI 3명째 초대 시점부터 즉시 유료). 데모 방 대화 AI 2명(피클·키래)으로 조정(뮤즈 제거, msg_2는 피클, msg_5 `@피클` 멘션) |
+| 문구 4개 언어 | ko/en/ja/es `specFreeBody`(사람 1명과 대화 AI 2명(총 3명)) · `dialogueAiUsage`(`대화 AI {n} / 2명 무료`) · `bannerAiLimit` · `specAiLimitTitle/Body` · `paywallAiLimitBody` · `blockedPaidBanner` · `limitNote` 갱신 (`bannerAi4`·`specAi4*`·`paywallAi4Body` 키 → `bannerAiLimit`·`specAiLimit*`·`paywallAiLimitBody`) |
+| Supabase 원격 | `schema.sql` Management API 재적용 (HTTP 201): `enforce_dialogue_ai_limit` `v_count >= 2` · `room_pricing_status` `2 as free_dialogue_ai_limit`·`count(*) >= 2` 원격 확인. Edge Function 재배포: `ai-proxy` **v3 ACTIVE** · `redeem-invite` **v4 ACTIVE**. 스모크: `ai-proxy` 인증 없음 → `401 AUTH_REQUIRED` · `redeem-invite` 빈 본문 → `400 MISSING_CODE` |
+| 검증 | `npx tsc --noEmit` exit 0 · `npx vitest run` **19파일 166테스트 전부 통과** (신규 `src/domain/__tests__/invite.test.ts` 5건 — 라이브 URL 형식·외부 AI URL·공유 코드 정리·웹/네이티브/테스트 fallback·베이스 override) · `CI=1 npx expo export --platform web --max-workers 1` 성공 — `index-11726d7ec931cf67a8d2cd60e8c08137.js` 670KB, 번들에 `dohini-lab.github.io/ki-meetup/`·`대화 AI {n} / 2명 무료`·`총 3명`·`3명째` 포함, `ki-meetup.app` 0건·`4명째` 0건·`3명 무료` 0건, `sbp_`·`SERVICE_ROLE_KEY`·`service_role` 0건 |
+| 배포 | `main` `b669528` → `54b1beb` · `gh-pages` `7b71265` → `958faa5` (`404.html`=index.html, `.nojekyll` 유지) · GitHub Pages `built` (`958faa5…`, 2026-12-20T08:13:14Z) |
+| 라이브 확인 | <https://dohini-lab.github.io/ki-meetup/?room=verify-invite-tmp> (검증용 임시 방 — 확인 후 DB에서 삭제, 사용자 `kiwi-live` 방은 건드리지 않음): 🔗 초대 모달 — 사람 초대 링크 `https://dohini-lab.github.io/ki-meetup/?room=verify-invite-tmp`, 외부 AI URL `…?room=verify-invite-tmp&as=ai&token=ai_inv_9f3c2a71e8d4`, `ki-meetup.app` 미표시 확인. 홈 요금 배너 `대화 AI 0 / 2명 무료`, 요금 안내 `사람 1명과 대화 AI 2명(총 3명)까지…`·`대화 AI 3명째부터` 확인 |
+| 스크린샷 | `browser/kimeet-live-invite-modal-2026-12-20-1715-2026-12-20-171405.png` · `browser/kimeet-live-pricing-modal-2026-12-20-1716-2026-12-20-171413.png` |
+| 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결, 초기비용 0원) |
