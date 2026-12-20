@@ -9,6 +9,7 @@ import { useI18n } from '../i18n';
 import { defaultNicknameFor, isDefaultNickname, localizedDefaultNickname } from '../i18n/locales';
 import {
   createDemoState,
+  createLiveLoadingState,
   DEFAULT_ROOM_AGE_MS,
   DEMO_ROOM_ID,
   ME_ID,
@@ -43,11 +44,16 @@ export interface RoomState extends DemoState {
   seq: number;
   /** 라이브(실시간 DB) 방에서 현재 사용자의 room_members.id. 없으면 로컬 데모 ME_ID */
   meId?: string;
+  /** 라이브 방 스냅샷(HYDRATE_LIVE)을 기다리는 중 — 데모 멤버·메시지를 품지 않은 빈 상태 */
+  isLoadingLive?: boolean;
 }
 
 function currentMeId(state: RoomState): string {
   return state.meId ?? ME_ID;
 }
+
+/** 라이브 연결 중(멤버 0명)에만 쓰이는 빈 내 프로필 — 데모 이름을 노출하지 않는다 */
+const EMPTY_ME: Member = { id: '', kind: 'human', name: '', color: '#2F8F83' };
 
 /** 방 제목 최대 길이 (supabase schema: rooms.title 1~80자와 동일) */
 export const ROOM_TITLE_MAX = 80;
@@ -87,6 +93,8 @@ export type RoomAction =
   | { type: 'RESET_DEMO'; now: number; roomAgeMs?: number; locale?: Locale }
   // ---- 라이브(실시간 DB) 동기화 ----
   | { type: 'HYDRATE_LIVE'; room: Room; members: Member[]; messages: Message[]; meId: string }
+  /** 라이브 연결 실패(오프라인 등) 시 기존 로컬 데모 상태로 안전하게 전환 */
+  | { type: 'FALLBACK_DEMO'; now: number; locale?: Locale }
   | { type: 'UPSERT_MESSAGE'; message: Message }
   | { type: 'SYNC_MEMBERS'; members: Member[] }
   | { type: 'SYNC_ROOM_ROW'; row: LiveRoomRow; code: string };
@@ -103,6 +111,48 @@ export function initRoomState(
     return match ? Math.max(max, Number(match[1])) : max;
   }, 0);
   return { ...base, seq: maxExistingSeq };
+}
+
+/**
+ * 라이브(실시간 DB) 모드 초기 상태: 멤버·메시지가 비어 있고 isLoadingLive=true.
+ * 데모 멤버(민지·피클·키래)가 새로고침 직후 깜빡이는 문제를 막는다.
+ */
+export function initLiveLoadingState(
+  nowMs: number = Date.now(),
+  locale: Locale = 'ko',
+): RoomState {
+  return { ...createLiveLoadingState(nowMs, locale), seq: 0, isLoadingLive: true };
+}
+
+/**
+ * 앱 시작 시 라이브(실시간 DB) 모드로 부팅할지 판정한다.
+ *  - initialState 주입(테스트·프리셋) · 테스트 런타임 · SSR · Supabase 미설정 · ?demo=1 이면 로컬 데모.
+ *  - 그 외 실제 Supabase 라이브 모드에서는 빈 연결 중 상태로 시작해 HYDRATE_LIVE 후 실제 방을 보여준다.
+ */
+export function isLiveBootRequested(params: {
+  hasInitialState: boolean;
+  isTestRuntime: boolean;
+  hasWindow: boolean;
+  search: string;
+  configured: boolean;
+}): boolean {
+  if (params.hasInitialState) return false;
+  if (params.isTestRuntime) return false;
+  if (!params.hasWindow) return false;
+  if (!params.configured) return false;
+  if (isDemoModeRequested(params.search)) return false;
+  return true;
+}
+
+function detectLiveBoot(hasInitialState: boolean): boolean {
+  const config = getSupabasePublicConfig();
+  return isLiveBootRequested({
+    hasInitialState,
+    isTestRuntime: typeof process !== 'undefined' && process.env?.NODE_ENV === 'test',
+    hasWindow: typeof window !== 'undefined',
+    search: typeof window !== 'undefined' ? window.location.search : '',
+    configured: config.configured,
+  });
 }
 
 function nextId(seq: number, prefix: string): { id: string; seq: number } {
@@ -303,6 +353,24 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
         artifacts: {},
         seq: state.seq,
         meId: action.meId,
+        isLoadingLive: false,
+      };
+    }
+
+    case 'FALLBACK_DEMO': {
+      // 라이브 스냅샷을 기다리던 중에만 데모로 전환한다 (이미 실제 방을 불러온 뒤의 연결 해제는 무시)
+      if (!state.isLoadingLive) return state;
+      const fresh = initRoomState(action.now, DEFAULT_ROOM_AGE_MS, action.locale);
+      return {
+        ...fresh,
+        room: {
+          ...fresh.room,
+          title: state.room.title,
+          background: state.room.background,
+          translateEnabled: state.room.translateEnabled,
+          replyLength: state.room.replyLength,
+        },
+        isLoadingLive: false,
       };
     }
 
@@ -350,6 +418,8 @@ export interface RoomContextValue {
   artifacts: Record<string, Artifact>;
   me: Member;
   trial: TrialStatus;
+  /** 라이브 방 스냅샷을 기다리는 중인지 (데모 멤버가 전혀 없는 빈 상태) */
+  isLoadingLive: boolean;
   dispatch: React.Dispatch<RoomAction>;
   sendMessage: (text: string, locale: Locale, emotion?: EmotionId, attachments?: MessageAttachment[]) => void;
   setEmotion: (memberId: string, emotion: EmotionId) => void;
@@ -377,7 +447,11 @@ export function RoomProvider({
   const [state, dispatch] = useReducer(
     roomReducer,
     initialState,
-    (init) => init ?? initRoomState(Date.now(), DEFAULT_ROOM_AGE_MS, locale),
+    (init) =>
+      init ??
+      (detectLiveBoot(false)
+        ? initLiveLoadingState(Date.now(), locale)
+        : initRoomState(Date.now(), DEFAULT_ROOM_AGE_MS, locale)),
   );
   const now = useNow(1000);
   const trial = useMemo(
@@ -399,16 +473,17 @@ export function RoomProvider({
   const meId = state.meId ?? ME_ID;
 
   useEffect(() => {
-    if (initialState) return;
-    if (typeof window === 'undefined') return;
-    if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') return;
+    if (!detectLiveBoot(Boolean(initialState))) return;
     const config = getSupabasePublicConfig();
-    if (!config.configured) return;
     const search = window.location.search;
-    if (isDemoModeRequested(search)) return;
     const code = resolveLiveRoomCode(search);
     let cancelled = false;
     let pendingNameUpdate: string | null = null;
+    const fallbackToDemo = () => {
+      if (cancelled) return;
+      // 이미 라이브 스냅샷으로 채워졌으면 FALLBACK_DEMO 리듀서가 그대로 유지한다.
+      dispatch({ type: 'FALLBACK_DEMO', now: Date.now(), locale: localeRef.current });
+    };
 
     connectLiveRoom({
       url: config.url,
@@ -450,12 +525,18 @@ export function RoomProvider({
           if (!cancelled) dispatch({ type: 'SYNC_ROOM_ROW', row, code });
         },
         onStatus: (status) => {
-          if (!cancelled) setLiveStatus(status);
+          if (cancelled) return;
+          setLiveStatus(status);
+          if (status === 'disconnected') fallbackToDemo();
         },
       },
     })
       .then((conn) => {
-        if (!conn) return;
+        if (!conn) {
+          // 연결 실패(오프라인 등): 기존 로컬 데모 상태로 안전하게 계속 동작한다.
+          fallbackToDemo();
+          return;
+        }
         if (cancelled) {
           conn.disconnect();
           return;
@@ -465,6 +546,7 @@ export function RoomProvider({
       })
       .catch(() => {
         // 오프라인·연결 실패: 기존 로컬 데모 상태로 안전하게 계속 동작한다.
+        fallbackToDemo();
       });
 
     return () => {
@@ -576,7 +658,7 @@ export function RoomProvider({
   const toggleReplyLength = useCallback(() => dispatch({ type: 'TOGGLE_REPLY_LENGTH' }), []);
 
   const me = useMemo(
-    () => state.members.find((m) => m.id === meId) ?? state.members[0]!,
+    () => state.members.find((m) => m.id === meId) ?? state.members[0] ?? EMPTY_ME,
     [state.members, meId],
   );
 
@@ -589,6 +671,7 @@ export function RoomProvider({
       artifacts: state.artifacts,
       me,
       trial,
+      isLoadingLive: Boolean(state.isLoadingLive),
       dispatch,
       sendMessage,
       setEmotion,

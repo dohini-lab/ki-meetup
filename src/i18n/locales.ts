@@ -21,6 +21,8 @@ export const ko = {
   // common
   appName: 'Ki-Meetup',
   live: 'LIVE',
+  liveConnecting: '실시간 방에 연결 중…',
+  liveConnectingHint: '잠시만 기다려 주세요. 방 대화와 참여자를 불러오고 있어요.',
   close: '닫기',
   cancel: '취소',
   save: '저장',
@@ -271,6 +273,8 @@ export type TranslationKey = keyof typeof ko;
 export const en: Record<TranslationKey, string> = {
   appName: 'Ki-Meetup',
   live: 'LIVE',
+  liveConnecting: 'Connecting to the live room…',
+  liveConnectingHint: 'Just a moment — loading the room’s conversation and participants.',
   close: 'Close',
   cancel: 'Cancel',
   save: 'Save',
@@ -508,6 +512,8 @@ export const en: Record<TranslationKey, string> = {
 export const ja: Record<TranslationKey, string> = {
   appName: 'Ki-Meetup',
   live: 'LIVE',
+  liveConnecting: 'ライブルームに接続中…',
+  liveConnectingHint: '少しお待ちください。ルームの会話と参加者を読み込んでいます。',
   close: '閉じる',
   cancel: 'キャンセル',
   save: '保存',
@@ -743,6 +749,8 @@ export const ja: Record<TranslationKey, string> = {
 export const es: Record<TranslationKey, string> = {
   appName: 'Ki-Meetup',
   live: 'LIVE',
+  liveConnecting: 'Conectando a la sala en vivo…',
+  liveConnectingHint: 'Un momento: cargando la conversación y los participantes de la sala.',
   close: 'Cerrar',
   cancel: 'Cancelar',
   save: 'Guardar',

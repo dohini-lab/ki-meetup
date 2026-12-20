@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -80,7 +81,46 @@ export function resolveSwipeTab(start: { x: number; y: number }, end: { x: numbe
   return dx < 0 ? 'chat' : 'home';
 }
 
+/**
+ * 라이브 방 연결 중 화면 — Supabase 스냅샷이 도착하기 전에는 데모 멤버(민지·피클·키래)를
+ * 전혀 렌더하지 않고 깔끔한 연결 중 안내만 보여준다.
+ */
+function LiveConnectingScreen() {
+  const { t } = useI18n();
+  return (
+    <View style={styles.root} testID="live_connecting">
+      <View style={styles.appBar}>
+        <View style={styles.appBarInner}>
+          <View style={styles.brandWrap}>
+            <Text style={styles.brand}>Ki-Meetup</Text>
+            <View style={styles.livePill}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveText}>{t('live')}</Text>
+            </View>
+          </View>
+        </View>
+      </View>
+      <View style={styles.connectingBody}>
+        <View style={styles.connectingCard}>
+          <ActivityIndicator size="large" color={colors.teal} testID="live_connecting_spinner" />
+          <Text style={styles.connectingTitle} testID="live_connecting_text">
+            {t('liveConnecting')}
+          </Text>
+          <Text style={styles.connectingHint}>{t('liveConnectingHint')}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {}) {
+  const { isLoadingLive } = useRoom();
+  // 라이브 연결 중에는 본 화면을 마운트하지 않아 데모 멤버·메시지가 깜빡일 여지가 없다.
+  if (isLoadingLive) return <LiveConnectingScreen />;
+  return <MainScreenBody initialTab={initialTab} />;
+}
+
+function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) {
   const { t, locale } = useI18n();
   const { room, members, messages, artifacts, me, toggleTranslate, setRoomTitle } = useRoom();
   const now = useNow(30000);
@@ -699,6 +739,36 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
 }
 
 const styles = StyleSheet.create({
+  connectingBody: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  connectingCard: {
+    width: '100%',
+    maxWidth: 360,
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.card,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+  },
+  connectingTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.deepTeal,
+    textAlign: 'center',
+  },
+  connectingHint: {
+    fontSize: 12,
+    color: colors.muted,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
   root: {
     flex: 1,
     width: '100%',

@@ -132,6 +132,24 @@ export interface DemoState {
 /** 방 개설 시각 기본값: 지금부터 51시간 전 → 남은 무료 시간 21시간 */
 export const DEFAULT_ROOM_AGE_MS = 51 * 3600 * 1000;
 
+/**
+ * 라이브(실시간 DB) 연결 중 초기 상태 — 데모 멤버·메시지를 전혀 품지 않는다.
+ * 새로고침 직후 Supabase 스냅샷이 도착하기 전에 데모 멤버(민지·피클·키래)가 깜빡이지 않도록
+ * 멤버/메시지/결과물을 비워 두고, 방 설정 껍데기만 만든다.
+ */
+export function createLiveLoadingState(
+  nowMs: number = Date.now(),
+  locale: Locale = 'ko',
+): DemoState {
+  const { room } = createDemoState(nowMs, 0, locale);
+  return {
+    room: { ...room, id: 'room_live_pending' },
+    members: [],
+    messages: [],
+    artifacts: {},
+  };
+}
+
 export function createDemoState(
   nowMs: number = Date.now(),
   roomAgeMs: number = DEFAULT_ROOM_AGE_MS,
