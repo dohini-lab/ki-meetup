@@ -83,3 +83,17 @@
 - 브라우저 도구는 별도 Windows PC에서 동작해 이 컨테이너의 로컬 정적 서버(`127.0.0.1`)에 접근할 수 없다. 실제 브라우저/실기기 인터랙션(사진 선택 네이티브 피커, 클립보드 복사, 실제 브라우저 iframe 스크립트 실행·애니메이션, 파일 저장, iOS/Android WebView)은 이 환경에서 직접 확인하지 못했고, happy-dom + React DOM + react-native-web 기반 DOM 통합 테스트와 SSR 스모크 테스트로 대체했다. (`expo-image-picker`·`expo-clipboard`는 모킹, iframe은 `sandbox`/`srcdoc` 속성과 `message` 이벤트 브릿지 핸들러를 검증)
 - Supabase 프로젝트 생성·`schema.sql` 실제 적용·Edge Function 배포·실제 AI 제공자 호출은 하지 않았다 (초기비용 0원 원칙, 결제·외부 AI 호출 미연결). `ai-proxy`는 정적 소스 검증과 수식 확인만 수행.
 - 확인된 실현 수익 0원 유지 (결제 모듈 미연결, 수익 발생 없음).
+
+## 프로필 소개(bio) 칸 제거 + 방 제목 `Ki-Meetup`·✏️ 수정 (2026-12-20 15:46–15:52 KST)
+| 항목 | 결과 |
+|---|---|
+| 소개 칸 제거 | `ProfileEditModal.tsx`: 소개 입력란(`bio_input`)·글자수 카운터(`{n} / 60`)·미리보기 소개 문구·`bio` 상태·`BIO_MAX`·관련 스타일 제거 → 모달은 아바타·닉네임·기본 감정만 표시 |
+| bio 잔여 정리 | `Member.bio` 타입, `mockData` 멤버·프리셋 bio, `MembersModal`·`invite.ts` 전달부, `RoomContext` patch 타입, 4개 언어 `bioLabel/bioPlaceholder/bioCounter`, `supabase/schema.sql` profiles.bio 컬럼, 관련 테스트 단언까지 제거. README 기능 표도 수정 |
+| 방 제목 기본값 | `mockData` room.title 및 `locales.ts` `roomTitle` 4개 언어(ko/en/ja/es) 모두 `Ki-Meetup` (기존 `주말 미니앱 합방`/영·일·스 번역 제거) |
+| 방 제목 편집 | 메인 화면 방 제목 옆 작은 `✏️` 버튼(`room_title_edit`, `accessibilityLabel` 4개 언어 `roomTitleEdit`) → 제목 입력칸(`room_title_input`, 최대 80자)+`✓` 저장/`✕` 취소 → `RoomContext` `SET_ROOM_TITLE` 액션·`setRoomTitle`·`ROOM_TITLE_MAX = 80` (앞뒤 공백 정리, 빈 제목·80자 초과 차단, 같은 제목이면 상태 유지, `RESET_DEMO`에서 제목 유지). 4개 언어 `roomTitleEdit`·`roomTitlePlaceholder` 추가 |
+| 검증 | `npx tsc --noEmit` exit 0 · `npx vitest run` **14파일 124테스트 전부 통과** (신규: `SET_ROOM_TITLE` 리듀서 테스트 1건, DOM 통합 방 제목 편집 1건, i18n 제목 동일 검증으로 갱신) · `CI=1 npx expo export --platform web --max-workers 1` 성공 (287 modules, `index-9f20dae70ef501f383d815a271fd7cd4.js` 635KB) |
+| 번들 점검 | `bio_input`·`bioLabel`·`bioPlaceholder`·`주말 미니앱 합방`·구 bio 문구(주말엔 합방이지 등) 0건, `room_title_edit`·`SET_ROOM_TITLE` 포함 확인 |
+| 커밋·배포 | `main` `5a2fd80`(bio 제거) → `5241268`(방 제목) · `gh-pages` `0ebecc3` → `e92fad4` (404.html·.nojekyll 유지) · GitHub Pages `built` (빌드 커밋 `e92fad4`, 2026-12-20T06:51:09Z) |
+| 라이브 확인 | https://dohini-lab.github.io/ki-meetup/ — 로드된 번들 `index-9f20dae70ef501f383d815a271fd7cd4.js`, 메인 방 제목 `Ki-Meetup`+`✏️` 버튼 표시, ✏️→`주말 키위 합방` 입력→✓ 저장 후 제목 즉시 변경 확인. `내 프로필` 모달에서 소개 입력칸(`bio_input`) 0개·`소개` 문구 없음·`/ 60` 카운터 없음(입력칸은 닉네임 1개뿐) 확인 |
+| 스크린샷 | `browser/ki-meetup-live-title-edit-button-2026-12-20-155142.png` · `browser/ki-meetup-live-title-edit-input-2026-12-20-155155.png` · `browser/ki-meetup-live-profile-modal-no-bio-2026-12-20-155208.png` |
+| 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결) |
