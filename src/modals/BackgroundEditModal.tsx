@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 import { BroadcastStage } from '../components/BroadcastStage';
 import { FontSizePicker } from '../components/FontSizePicker';
 import { ModalSheet } from '../components/ModalSheet';
 import { AppButton, Badge, MutedText, SectionCard } from '../components/ui';
+import { isPersistableBackgroundUri } from '../domain/background';
 import { DEFAULT_FONT_ID, FONT_OPTIONS, getFontSupportWarning } from '../domain/fonts';
+import { isBackgroundShrinkSupported, shrinkBackgroundUri } from '../lib/backgroundImage';
 import { useI18n, LOCALE_NAMES } from '../i18n';
 import { useRoom } from '../state/RoomContext';
 import { colors, radii } from '../theme';
@@ -23,8 +25,26 @@ export function BackgroundEditModal({ visible, onClose }: { visible: boolean; on
   const { room, setBackground } = useRoom();
   const bg = room.background;
   const [photoError, setPhotoError] = useState<string | null>(null);
+  /** 큰 사진을 16:9 JPEG data URL(약 150KB 이하)로 줄이는 동안 메인 스레드를 잡지 않고 스피너를 보여 준다 */
+  const [compressing, setCompressing] = useState(false);
+  const activeRef = useRef(false);
+  /** 사진 선택 취소·재선택 경쟁 방지용 토큰 — 최신 선택만 반영한다 */
+  const pickSeqRef = useRef(0);
+
+  useEffect(() => {
+    activeRef.current = visible;
+    if (!visible) {
+      pickSeqRef.current += 1;
+      setCompressing(false);
+      setPhotoError(null);
+    }
+    return () => {
+      activeRef.current = false;
+    };
+  }, [visible]);
 
   const pickPhoto = async () => {
+    if (compressing) return;
     setPhotoError(null);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -33,15 +53,40 @@ export function BackgroundEditModal({ visible, onClose }: { visible: boolean; on
         aspect: [16, 9],
         quality: 0.9,
       });
-      if (!result.canceled && result.assets && result.assets[0]?.uri) {
-        setBackground({ source: 'custom', customUri: result.assets[0].uri });
+      if (result.canceled || !result.assets || !result.assets[0]?.uri) return;
+      const picked = result.assets[0].uri;
+      // 이미 저장 가능한 URI(data URL ≤ 150KB · https URL)면 그대로 적용
+      if (isPersistableBackgroundUri(picked)) {
+        setBackground({ source: 'custom', customUri: picked });
+        return;
       }
+      // 캔버스 리사이즈가 없는 환경(네이티브 · 테스트 DOM)은 원본 URI로 로컬 미리보기만
+      if (!isBackgroundShrinkSupported()) {
+        setBackground({ source: 'custom', customUri: picked });
+        return;
+      }
+      const seq = (pickSeqRef.current += 1);
+      setCompressing(true);
+      // 스피너가 먼저 화면에 그려지도록 한 프레임 양보한 뒤 비동기 이미지 디코드·16:9 크롭 압축을 시작한다
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const small = await shrinkBackgroundUri(picked);
+      if (seq !== pickSeqRef.current || !activeRef.current) return;
+      setCompressing(false);
+      setBackground({
+        source: 'custom',
+        customUri: isPersistableBackgroundUri(small) ? small : picked,
+      });
     } catch {
-      setPhotoError(t('photoError'));
+      if (activeRef.current) {
+        setCompressing(false);
+        setPhotoError(t('photoError'));
+      }
     }
   };
 
   const restoreDefault = () => {
+    pickSeqRef.current += 1;
+    setCompressing(false);
     setPhotoError(null);
     setBackground({ source: 'default', customUri: undefined, brightness: 1, overlay: 0 });
   };
@@ -78,9 +123,22 @@ export function BackgroundEditModal({ visible, onClose }: { visible: boolean; on
           />
         </View>
         <View style={styles.buttonRow}>
-          <AppButton small tone="primary" label={`🖼 ${t('pickPhoto')}`} onPress={pickPhoto} testID="pick_photo" />
+          <AppButton
+            small
+            tone="primary"
+            label={`🖼 ${t('pickPhoto')}`}
+            onPress={() => void pickPhoto()}
+            disabled={compressing}
+            testID="pick_photo"
+          />
           <AppButton small tone="ghost" label={`↩️ ${t('restoreDefault')}`} onPress={restoreDefault} testID="restore_default_bg" />
         </View>
+        {compressing ? (
+          <View style={styles.compressingRow} testID="bg_compressing">
+            <ActivityIndicator size="small" color={colors.teal} testID="bg_compressing_spinner" />
+            <Text style={styles.compressingText}>{t('bgCompressing')}</Text>
+          </View>
+        ) : null}
         {photoError ? <Text style={styles.errorText}>{photoError}</Text> : null}
         <MutedText>JPG · PNG · HEIC · WebP · 16:9 · 10MB</MutedText>
       </SectionCard>
@@ -161,6 +219,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: colors.coral,
+  },
+  compressingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  compressingText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.teal,
   },
   warnText: {
     fontSize: 12,

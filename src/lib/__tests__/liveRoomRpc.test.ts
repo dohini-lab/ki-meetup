@@ -17,6 +17,8 @@ const mock = vi.hoisted(() => {
     failKick: false,
     /** true 면 room_members 재조회를 releaseMembers() 가 불릴 때까지 붙잡아 둔다(백그라운드 재조회 검증) */
     deferMembers: false,
+    /** 배경 저장 RPC(update_room_background) 실패 모드 */
+    failBackground: false,
     releaseMembers: null as null | (() => void),
   };
 
@@ -53,6 +55,7 @@ const mock = vi.hoisted(() => {
     title: 'Ki-Meetup',
     room_created_at: '2026-12-20T07:00:00.000Z',
     share_code: 'test-room',
+    background: { source: 'default', fontId: 'noto', brightness: 1, overlay: 0 } as Record<string, unknown>,
   };
 
   const client = {
@@ -84,6 +87,11 @@ const mock = vi.hoisted(() => {
         if (state.failKick) return Promise.resolve({ data: null, error: { message: 'NOT_ROOM_OWNER' } });
         state.memberRows = state.memberRows.filter((r) => r.id !== args.p_member_id);
         return Promise.resolve({ data: true, error: null });
+      }
+      if (name === 'update_room_background') {
+        if (state.failBackground) return Promise.resolve({ data: null, error: { message: 'NOT_ROOM_OWNER' } });
+        roomRow.background = args.p_background as Record<string, unknown>;
+        return Promise.resolve({ data: { ...roomRow }, error: null });
       }
       return Promise.resolve({ data: null, error: { message: 'unexpected rpc' } });
     },
@@ -144,6 +152,7 @@ import {
   type LiveMemberRow,
   type LiveMessageRow,
   type LiveRoomConnection,
+  type LiveRoomRow,
   type LiveSnapshot,
 } from '../liveRoom';
 import { canEditMember } from '../../state/RoomContext';
@@ -160,6 +169,7 @@ afterEach(() => {
   mock.state.failInsert = false;
   mock.state.failSnapshot = false;
   mock.state.failKick = false;
+  mock.state.failBackground = false;
   mock.state.deferMembers = false;
   mock.state.releaseMembers = null;
 });
@@ -168,6 +178,7 @@ async function connectWith(
   onMembers: (rows: LiveMemberRow[]) => void,
   onSnapshot?: (snapshot: LiveSnapshot) => void,
   onMessage?: (row: LiveMessageRow, clientId?: string) => void,
+  onRoom?: (row: LiveRoomRow) => void,
 ) {
   mock.state.memberRows = [
     {
@@ -205,7 +216,7 @@ async function connectWith(
       onSnapshot: onSnapshot ?? (() => undefined),
       onMessage: onMessage ?? (() => undefined),
       onMembers,
-      onRoom: () => undefined,
+      onRoom: onRoom ?? (() => undefined),
       onStatus: () => undefined,
     },
   });
@@ -462,5 +473,96 @@ describe('가벼운 인앱 새로고침 (refreshSnapshot)', () => {
     mock.state.failSnapshot = false;
     expect(await c!.refreshSnapshot()).toBe(true);
     expect(onSnapshot).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 배경화면 DB 저장 — update_room_background RPC
+// ---------------------------------------------------------------------------
+
+describe('합방 배경화면 저장 (update_room_background)', () => {
+  it('배경 사진·폰트·밝기·오버레이를 RPC로 저장하고, fontSize 는 보내지 않으며, 갱신된 rooms 행을 onRoom으로 반환한다', async () => {
+    const onRoom = vi.fn();
+    const c = await connectWith(vi.fn(), undefined, undefined, onRoom);
+    expect(c).not.toBeNull();
+
+    const ok = await c!.updateRoomBackground({
+      source: 'custom',
+      customUri: 'data:image/jpeg;base64,AAAA',
+      brightness: 0.9,
+      overlay: 0.2,
+      fontId: 'jua',
+      fontSize: 'level3',
+    });
+    expect(ok).toBe(true);
+
+    const call = mock.state.rpcCalls.find((x) => x.name === 'update_room_background');
+    expect(call?.args).toEqual({
+      p_room_id: 'room-uuid-1',
+      p_background: {
+        source: 'custom',
+        customUri: 'data:image/jpeg;base64,AAAA',
+        brightness: 0.9,
+        overlay: 0.2,
+        fontId: 'jua',
+      },
+    });
+    // fontSize 는 기기별 설정이라 DB로 보내지 않는다
+    expect('fontSize' in (call?.args.p_background as Record<string, unknown>)).toBe(false);
+    expect(onRoom).toHaveBeenCalledTimes(1);
+    const row = onRoom.mock.calls[0]![0] as LiveRoomRow;
+    expect(row.id).toBe('room-uuid-1');
+    expect(row.background).toMatchObject({ source: 'custom', customUri: 'data:image/jpeg;base64,AAAA', fontId: 'jua' });
+  });
+
+  it('기본 배경으로 복원하면 customUri 없이 default·폰트만 저장한다', async () => {
+    const onRoom = vi.fn();
+    const c = await connectWith(vi.fn(), undefined, undefined, onRoom);
+    const ok = await c!.updateRoomBackground({
+      source: 'default',
+      customUri: undefined,
+      brightness: 1,
+      overlay: 0,
+      fontId: 'noto',
+      fontSize: 'level2',
+    });
+    expect(ok).toBe(true);
+    expect(mock.state.rpcCalls.find((x) => x.name === 'update_room_background')?.args.p_background).toEqual({
+      source: 'default',
+      brightness: 1,
+      overlay: 0,
+      fontId: 'noto',
+    });
+    const row = onRoom.mock.calls[0]![0] as LiveRoomRow;
+    expect(row.background).toEqual({ source: 'default', brightness: 1, overlay: 0, fontId: 'noto' });
+  });
+
+  it('저장 불가 URI(blob:·file://·200,000자 초과 data URL)는 RPC 없이 false 를 돌려준다', async () => {
+    const c = await connectWith(vi.fn());
+    const baseBg = { source: 'custom' as const, brightness: 1, overlay: 0, fontId: 'noto' as const, fontSize: 'level1' as const };
+    expect(await c!.updateRoomBackground({ ...baseBg, customUri: 'blob:https://dohini-lab.github.io/abc' })).toBe(false);
+    expect(await c!.updateRoomBackground({ ...baseBg, customUri: 'file:///photo.jpg' })).toBe(false);
+    expect(
+      await c!.updateRoomBackground({
+        ...baseBg,
+        customUri: `data:image/jpeg;base64,${'A'.repeat(210_000)}`,
+      }),
+    ).toBe(false);
+    expect(mock.state.rpcCalls.filter((x) => x.name === 'update_room_background')).toHaveLength(0);
+  });
+
+  it('RPC가 거부(호스트 아님·오류)하면 false 를 돌려주고 onRoom 을 부르지 않는다 (호출자가 롤백)', async () => {
+    const onRoom = vi.fn();
+    const c = await connectWith(vi.fn(), undefined, undefined, onRoom);
+    mock.state.failBackground = true;
+    const ok = await c!.updateRoomBackground({
+      source: 'default',
+      brightness: 1,
+      overlay: 0,
+      fontId: 'jua',
+      fontSize: 'level1',
+    });
+    expect(ok).toBe(false);
+    expect(onRoom).not.toHaveBeenCalled();
   });
 });

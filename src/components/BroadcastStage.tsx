@@ -15,7 +15,7 @@ import { colors, radii } from '../theme';
  *  - 사용자 사진 선택 시에도 같은 텍스트 레이어를 유지하고 밝기/오버레이만 조절
  *  - 글씨 크기 4단계(1.0x → 1.14x → 1.29x → 1.43x)가 제목·자막 문구에 반영
  */
-export function BroadcastStage({
+export const BroadcastStage = React.memo(function BroadcastStage({
   settings,
   compact = false,
   live = true,
@@ -132,7 +132,7 @@ export function BroadcastStage({
       ) : null}
     </View>
   );
-}
+});
 
 // 레이어 기본 세로 위치(%) — 제목은 y 6.7–14.1%, 자막은 y 86–93.4%
 const TITLE_LAYER_HEIGHT = 7.4;

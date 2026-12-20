@@ -457,12 +457,12 @@ describe('탭 스와이프 제스처 (손가락으로 밀어 탭 넘기기)', ()
     await settle();
     expect(selectedTab()).toBe('tab_home');
 
-    // 사선 이동: |dx| = 70 > 40 이지만 |dy| = 60 → 70 > 60 * 1.2 = 72 거짓
+    // 사선 이동: |dx| = 70 > 18 이지만 |dy| = 60 → 70 > 60 * 1.5 = 90 거짓 (세로 스크롤 우선)
     swipe(mustTid('home_tab'), 200, 300, 130, 360);
     await settle();
     expect(selectedTab()).toBe('tab_home');
 
-    // 경계 바로 위: dx = -57, dy = 35 → 57 > 40 이고 57 > 35 * 1.2 = 42 → 전환
+    // 경계 바로 위: dx = -57, dy = 35 → 57 > 18 이고 57 > 35 * 1.5 = 52.5 → 전환
     swipe(mustTid('home_tab'), 200, 300, 143, 335);
     await settle();
     expect(selectedTab()).toBe('tab_chat');
@@ -505,17 +505,19 @@ describe('탭 스와이프 제스처 (손가락으로 밀어 탭 넘기기)', ()
     expect(selectedTab()).toBe('tab_home');
   });
 
-  it('resolveSwipeTab 판정: |dx| > 40 이고 |dx| > |dy| * 1.2 일 때만 왼쪽=Meetup · 오른쪽=Home', () => {
-    expect(SWIPE_MIN_DX).toBe(40);
-    expect(SWIPE_DIRECTION_RATIO).toBe(1.2);
-    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 - 41, y: 0 })).toBe('chat');
-    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 - 40, y: 0 })).toBeNull();
-    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 + 41, y: 0 })).toBe('home');
-    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 + 40, y: 0 })).toBeNull();
-    // |dx| = 100, |dy| = 83 → 100 > 99.6 통과
-    expect(resolveSwipeTab({ x: 300, y: 0 }, { x: 200, y: 83 })).toBe('chat');
-    // |dx| = 100, |dy| = 84 → 100 > 100.8 거짓
-    expect(resolveSwipeTab({ x: 300, y: 0 }, { x: 200, y: 84 })).toBeNull();
+  it('resolveSwipeTab 판정: |dx| > 18 이고 |dx| > |dy| * 1.5 일 때만 왼쪽=Meetup · 오른쪽=Home', () => {
+    expect(SWIPE_MIN_DX).toBe(18);
+    expect(SWIPE_DIRECTION_RATIO).toBe(1.5);
+    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 - 19, y: 0 })).toBe('chat');
+    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 - 18, y: 0 })).toBeNull();
+    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 + 19, y: 0 })).toBe('home');
+    expect(resolveSwipeTab({ x: 200, y: 0 }, { x: 200 + 18, y: 0 })).toBeNull();
+    // |dx| = 100, |dy| = 66 → 100 > 99 통과
+    expect(resolveSwipeTab({ x: 300, y: 0 }, { x: 200, y: 66 })).toBe('chat');
+    // |dx| = 100, |dy| = 67 → 100 > 100.5 거짓
+    expect(resolveSwipeTab({ x: 300, y: 0 }, { x: 200, y: 67 })).toBeNull();
+    // 짧은 스와이프(|dx| = 24)도 세로 이동이 작으면 인식 (18px 임계값)
+    expect(resolveSwipeTab({ x: 200, y: 100 }, { x: 176, y: 108 })).toBe('chat');
   });
 
   it('웹(iOS 사파리) DOM 터치 리스너: tab_content 노드에 직접 붙은 passive 리스너가 스와이프를 판정한다', async () => {
@@ -529,14 +531,68 @@ describe('탭 스와이프 제스처 (손가락으로 밀어 탭 넘기기)', ()
     swipe(mustTid('tab_content'), 120, 300, 180, 304); // dx=+60
     await settle();
     expect(selectedTab()).toBe('tab_home');
-    // 민감도: |dx|=44, |dy|=30 → 44 > 36 (|dy|*1.2) 통과
-    swipe(mustTid('tab_content'), 200, 300, 156, 330);
+    // 방향 비율: |dx|=50, |dy|=30 → 50 > 45 (|dy|*1.5) 통과
+    swipe(mustTid('tab_content'), 200, 300, 150, 330);
     await settle();
     expect(selectedTab()).toBe('tab_chat');
-    // |dx|=44, |dy|=40 → 44 > 48 거짓 → 전환 안 함
-    swipe(mustTid('tab_content'), 200, 300, 244, 340);
+    // |dx|=44, |dy|=30 → 44 > 45 거짓 → 전환 안 함 (세로 스크롤 중 오인 방지)
+    swipe(mustTid('tab_content'), 200, 300, 244, 330);
     await settle();
     expect(selectedTab()).toBe('tab_chat');
+    // 짧은 수평 스와이프 |dx|=18 경계: 18 은 부족, 19 는 통과 (18px 임계값)
+    swipe(mustTid('tab_content'), 200, 300, 218, 300);
+    await settle();
+    expect(selectedTab()).toBe('tab_chat');
+    swipe(mustTid('tab_content'), 200, 300, 219, 300);
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+  });
+
+  it('DOM 터치 리스너는 모두 { passive: true } 로 등록되고 tab_content·스크롤 영역은 touch-action: pan-y 를 쓴다', async () => {
+    const touchRegistrations: { target: EventTarget; type: string; options: unknown }[] = [];
+    // happy-dom 의 요소(addEventListener 를 소유한 프로토타입)를 직접 감싼다
+    const probe = document.createElement('div');
+    let owner: object = probe;
+    while (owner && !Object.prototype.hasOwnProperty.call(owner, 'addEventListener')) {
+      owner = Object.getPrototypeOf(owner) as object;
+    }
+    const original = (owner as { addEventListener: EventTarget['addEventListener'] }).addEventListener;
+    const patched = function (
+      this: EventTarget,
+      type: string,
+      listener: EventListenerOrEventListenerObject | null,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      if (type.startsWith('touch')) touchRegistrations.push({ target: this, type, options });
+      return original.call(this, type, listener, options);
+    };
+    (owner as { addEventListener: unknown }).addEventListener = patched;
+    try {
+      mount(freshState());
+      await settle();
+      const tabContent = mustTid('tab_content');
+      const onTabContent = touchRegistrations.filter((r) => r.target === tabContent);
+      expect(onTabContent.map((r) => r.type).sort()).toEqual(['touchcancel', 'touchend', 'touchmove', 'touchstart']);
+      for (const reg of onTabContent) {
+        expect((reg.options as AddEventListenerOptions | undefined)?.passive, reg.type).toBe(true);
+      }
+      // 스크롤 영역에도 touch-action: pan-y 가 적용된다 (RNW 인라인 스타일)
+      expect((tabContent.getAttribute('style') ?? '').toLowerCase()).toContain('touch-action: pan-y');
+      expect(window.getComputedStyle(tabContent).touchAction).toBe('pan-y');
+      expect(window.getComputedStyle(mustTid('home_tab')).touchAction).toBe('pan-y');
+
+      // 채팅 탭의 말풍선 영역 터치 리스너도 passive 다
+      clickTid('tab_chat');
+      await settle();
+      const chatList = mustTid('chat_message_list');
+      const onChatList = touchRegistrations.filter((r) => r.target === chatList);
+      expect(onChatList.length).toBeGreaterThan(0);
+      for (const reg of onChatList) {
+        expect((reg.options as AddEventListenerOptions | undefined)?.passive, reg.type).toBe(true);
+      }
+    } finally {
+      (owner as { addEventListener: unknown }).addEventListener = original;
+    }
   });
 });
 

@@ -614,6 +614,127 @@ revoke all on function public.update_member_profile(uuid, uuid, jsonb) from publ
 grant execute on function public.update_member_profile(uuid, uuid, jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- 7-4. 합방 배경화면(사진 · 폰트 · 밝기 · 오버레이) 저장 RPC
+--      · 방장(is_room_owner)만 호출 가능 (호스트만 수정 가능)
+--      · p_background jsonb: source('default'|'custom') · customUri · brightness(0.5~1.3) ·
+--        overlay(0~0.7) · fontId(noto|pretendard|nanum|jua|montserrat)
+--      · custom 사진은 작은 data URL(data:image/(png|jpeg|jpg|webp);base64,… ≤ 200,000자, 약 150KB)
+--        또는 http(s) URL 만 허용한다. (blob: · file:// 거부)
+--      · 글씨 크기(fontSize)는 기기별 설정이라 저장하지 않는다 (기존에 있으면 그대로 둔다)
+--      · 성공 시 갱신된 public.rooms 행을 반환 → Realtime UPDATE 로 방 안 다른 참여자에게도 반영
+-- ---------------------------------------------------------------------------
+create or replace function public.update_room_background(
+  p_room_id uuid,
+  p_background jsonb
+)
+returns public.rooms
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_source text;
+  v_font text;
+  v_uri text;
+  v_brightness numeric;
+  v_overlay numeric;
+  v_extra jsonb;
+  v_bg jsonb;
+  v_row public.rooms%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'AUTH_REQUIRED' using errcode = 'P0001';
+  end if;
+  if not public.is_room_owner(p_room_id) then
+    raise exception 'NOT_ROOM_OWNER' using errcode = 'P0001';
+  end if;
+  if p_background is null or jsonb_typeof(p_background) <> 'object' then
+    raise exception 'INVALID_BACKGROUND' using errcode = 'P0001';
+  end if;
+
+  v_source := coalesce(nullif(btrim(coalesce(p_background->>'source', '')), ''), 'default');
+  if v_source not in ('default', 'custom') then
+    raise exception 'INVALID_BACKGROUND' using errcode = 'P0001';
+  end if;
+
+  v_font := coalesce(nullif(btrim(coalesce(p_background->>'fontId', '')), ''), 'noto');
+  if v_font not in ('noto', 'pretendard', 'nanum', 'jua', 'montserrat') then
+    raise exception 'INVALID_FONT' using errcode = 'P0001';
+  end if;
+
+  if p_background ? 'brightness' then
+    if jsonb_typeof(p_background->'brightness') <> 'number' then
+      raise exception 'INVALID_BACKGROUND' using errcode = 'P0001';
+    end if;
+    v_brightness := (p_background->>'brightness')::numeric;
+  else
+    v_brightness := 1;
+  end if;
+  if v_brightness < 0.5 or v_brightness > 1.3 then
+    raise exception 'INVALID_BACKGROUND' using errcode = 'P0001';
+  end if;
+
+  if p_background ? 'overlay' then
+    if jsonb_typeof(p_background->'overlay') <> 'number' then
+      raise exception 'INVALID_BACKGROUND' using errcode = 'P0001';
+    end if;
+    v_overlay := (p_background->>'overlay')::numeric;
+  else
+    v_overlay := 0;
+  end if;
+  if v_overlay < 0 or v_overlay > 0.7 then
+    raise exception 'INVALID_BACKGROUND' using errcode = 'P0001';
+  end if;
+
+  v_uri := nullif(btrim(coalesce(p_background->>'customUri', '')), '');
+  if v_source = 'custom' then
+    if v_uri is null then
+      raise exception 'BACKGROUND_URI_REQUIRED' using errcode = 'P0001';
+    end if;
+    if char_length(v_uri) > 200000 then
+      raise exception 'BACKGROUND_TOO_LARGE' using errcode = 'P0001';
+    end if;
+    if v_uri ~* '^data:' then
+      if v_uri !~* '^data:image/(png|jpeg|jpg|webp);base64,' then
+        raise exception 'INVALID_BACKGROUND' using errcode = 'P0001';
+      end if;
+    elsif v_uri !~* '^https?://' then
+      raise exception 'INVALID_BACKGROUND' using errcode = 'P0001';
+    end if;
+  else
+    v_uri := null;
+  end if;
+
+  -- 기존 background 의 다른 키(예: fontSize)는 보존하고 배경 필드만 갱신한다
+  select coalesce(r.background, '{}'::jsonb)
+           - 'source' - 'customUri' - 'fontId' - 'brightness' - 'overlay'
+    into v_extra
+    from public.rooms r
+   where r.id = p_room_id;
+  v_bg := coalesce(v_extra, '{}'::jsonb) || jsonb_build_object(
+    'source', v_source,
+    'fontId', v_font,
+    'brightness', v_brightness,
+    'overlay', v_overlay
+  );
+  if v_source = 'custom' then
+    v_bg := v_bg || jsonb_build_object('customUri', v_uri);
+  end if;
+
+  update public.rooms r
+     set background = v_bg
+   where r.id = p_room_id
+   returning * into v_row;
+  if not found then
+    raise exception 'ROOM_NOT_FOUND' using errcode = 'P0001';
+  end if;
+  return v_row;
+end;
+$$;
+
+revoke all on function public.update_room_background(uuid, jsonb) from public;
+grant execute on function public.update_room_background(uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- 8. Row Level Security
 -- ---------------------------------------------------------------------------
 alter table public.profiles enable row level security;
@@ -633,6 +754,7 @@ grant execute on function public.room_pricing_status(uuid) to authenticated;
 grant execute on function public.join_shared_room(text, text, text, text) to authenticated;
 grant execute on function public.kick_room_member(uuid, uuid) to authenticated;
 grant execute on function public.update_member_profile(uuid, uuid, jsonb) to authenticated;
+grant execute on function public.update_room_background(uuid, jsonb) to authenticated;
 
 -- profiles: 본인만 읽기/쓰기
 drop policy if exists profiles_select_own on public.profiles;

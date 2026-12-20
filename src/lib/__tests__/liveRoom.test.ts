@@ -405,3 +405,68 @@ describe('멤버 프로필 저장 · 카드 편집 권한 (호스트의 AI 게�
     expect(mapLiveMember({ ...row, avatar_url: null, avatar_ring: null }).avatarUri).toBeUndefined();
   });
 });
+
+describe('배경화면 DB 저장·복원 (rooms.background)', () => {
+  const baseRow: LiveRoomRow = {
+    id: 'room-bg-1',
+    owner_id: 'owner-1',
+    title: 'Ki-Meetup',
+    room_created_at: '2026-12-20T06:00:00.000Z',
+    share_code: 'kiwi-live',
+    background: {
+      source: 'custom',
+      customUri: 'data:image/jpeg;base64,AAAA',
+      fontId: 'jua',
+      brightness: 0.9,
+      overlay: 0.2,
+    },
+  };
+
+  it('mapLiveRoom 은 DB의 custom 배경 사진·폰트·밝기·오버레이를 복원한다', () => {
+    const base = initRoomState(Date.parse('2026-12-20T07:00:00.000Z')).room;
+    const room = mapLiveRoom(baseRow, base, 'kiwi-live', 'normal');
+    expect(room.background.source).toBe('custom');
+    expect(room.background.customUri).toBe('data:image/jpeg;base64,AAAA');
+    expect(room.background.fontId).toBe('jua');
+    expect(room.background.brightness).toBe(0.9);
+    expect(room.background.overlay).toBe(0.2);
+    // 글씨 크기는 DB에 없으므로 fallback(로컬) 유지
+    expect(room.background.fontSize).toBe(base.background.fontSize);
+  });
+
+  it('HYDRATE_LIVE(새로고침)와 SYNC_ROOM_ROW(다른 기기 변경)로 배경 사진이 유지·동기화된다', () => {
+    const base = initRoomState(Date.parse('2026-12-20T07:00:00.000Z'));
+    const liveRoom = mapLiveRoom(baseRow, base.room, 'kiwi-live', base.room.replyLength);
+    let state = roomReducer(base, {
+      type: 'HYDRATE_LIVE',
+      room: liveRoom,
+      members: [],
+      messages: [],
+      meId: 'm1',
+    });
+    expect(state.room.background.source).toBe('custom');
+    expect(state.room.background.customUri).toBe('data:image/jpeg;base64,AAAA');
+
+    // ↻ 가벼운 새로고침(refreshSnapshot → HYDRATE_LIVE)을 다시 받아도 DB의 배경 사진이 그대로 복원된다
+    state = roomReducer(state, {
+      type: 'HYDRATE_LIVE',
+      room: mapLiveRoom(baseRow, base.room, 'kiwi-live', base.room.replyLength),
+      members: [],
+      messages: [],
+      meId: 'm1',
+    });
+    expect(state.room.background.source).toBe('custom');
+    expect(state.room.background.customUri).toBe('data:image/jpeg;base64,AAAA');
+    expect(state.room.background.fontId).toBe('jua');
+
+    // 다른 참여자가 바꾸거나 기본 배경으로 되돌리면 SYNC_ROOM_ROW 가 그 행을 반영한다
+    const defaultRow: LiveRoomRow = {
+      ...baseRow,
+      background: { source: 'default', fontId: 'noto', brightness: 1, overlay: 0 },
+    };
+    state = roomReducer(state, { type: 'SYNC_ROOM_ROW', row: defaultRow, code: 'kiwi-live' });
+    expect(state.room.background.source).toBe('default');
+    expect(state.room.background.customUri).toBeUndefined();
+    expect(state.room.background.fontId).toBe('noto');
+  });
+});

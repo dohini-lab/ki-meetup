@@ -42,10 +42,17 @@ import { colors, radii, SYSTEM_FONT } from '../theme';
 /** 메인 화면 탭: 1번 홈(배경·타이머·참여자) / 2번 채팅(IT 결과물 창 + 독립 채팅창) */
 export type MainTab = 'home' | 'chat';
 
-/** 탭 스와이프 최소 수평 이동(px) — 이보다 작으면 탭을 넘기지 않는다 (iOS 사파리 손가락 스와이프에 맞춘 민감도) */
-export const SWIPE_MIN_DX = 40;
-/** 탭 스와이프 방향 판정 비율 — |dx| > |dy| * 1.2 일 때만 뚜렷한 수평 이동으로 본다 */
-export const SWIPE_DIRECTION_RATIO = 1.2;
+/** 탭 스와이프 최소 수평 이동(px) — 수평으로 18px를 넘게 밀어야 탭을 넘긴다 (탭·버튼 터치와 구분) */
+export const SWIPE_MIN_DX = 18;
+/** 탭 스와이프 방향 판정 비율 — |dx| > |dy| * 1.5 일 때만 뚜렷한 수평 이동으로 본다 (세로 스크롤 중 오인 방지) */
+export const SWIPE_DIRECTION_RATIO = 1.5;
+
+/**
+ * 웹(iOS 사파리 포함): 세로 스크롤만 브라우저에 맡기고 가로 제스처는 앱(탭 스와이프)이 처리한다.
+ * touchstart/touchmove DOM 리스너는 모두 { passive: true } 로 등록해 스크롤·탭 반응을 가로채지 않는다.
+ */
+const TOUCH_ACTION_PAN_Y = { touchAction: 'pan-y' } as unknown as ViewStyle;
+const PASSIVE_TOUCH_OPTIONS: AddEventListenerOptions = { passive: true };
 
 type TouchLike = { pageX?: number; pageY?: number; clientX?: number; clientY?: number };
 
@@ -554,10 +561,10 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       dragDismissed = false;
     };
     node.addEventListener('click', onClick);
-    node.addEventListener('touchstart', onTouchStart, { passive: true });
-    node.addEventListener('touchmove', onTouchMove, { passive: true });
-    node.addEventListener('touchend', onTouchEnd, { passive: true });
-    node.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    node.addEventListener('touchstart', onTouchStart, PASSIVE_TOUCH_OPTIONS);
+    node.addEventListener('touchmove', onTouchMove, PASSIVE_TOUCH_OPTIONS);
+    node.addEventListener('touchend', onTouchEnd, PASSIVE_TOUCH_OPTIONS);
+    node.addEventListener('touchcancel', onTouchEnd, PASSIVE_TOUCH_OPTIONS);
     return () => {
       node.removeEventListener('click', onClick);
       node.removeEventListener('touchstart', onTouchStart);
@@ -672,6 +679,13 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     let startScrollY = 0;
     /** 이번 터치가 홈 맨 위에서의 아래쪽 "당겨서 새로고침" 드래그인지 */
     let pulling = false;
+    /** 같은 오프셋으로는 다시 렌더하지 않는다 (touchmove 마다 불필요한 전체 리렌더 방지) */
+    let lastPullOffset = 0;
+    const applyPullOffset = (offset: number) => {
+      if (offset === lastPullOffset) return;
+      lastPullOffset = offset;
+      setPullOffset(offset);
+    }; 
     const pointFrom = (event: TouchEvent, preferChanged: boolean): { x: number; y: number } | null => {
       const lists = preferChanged
         ? [event.changedTouches, event.touches]
@@ -723,7 +737,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       if (!pulling) return;
       pulling = false;
       setPullDragging(false);
-      setPullOffset(0);
+      applyPullOffset(0);
     };
     const onTouchMove = (event: TouchEvent) => {
       if (!start || ignoreSwipeRef.current) return;
@@ -734,12 +748,14 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       const dy = point.y - start.y;
       // 좌우 탭 스와이프(dx 우세)가 아닌 아래쪽 세로 당김일 때만 화면을 손가락 따라 내린다
       if (dy > 0 && dy > Math.abs(dx) * PULL_REFRESH_DIRECTION_RATIO) {
-        pulling = true;
-        setPullDragging(true);
-        setPullOffset(pullOffsetFor(dy));
+        if (!pulling) {
+          pulling = true;
+          setPullDragging(true);
+        }
+        applyPullOffset(pullOffsetFor(dy));
       } else if (pulling && dy <= 0) {
         // 다시 위로 밀면 오프셋을 0으로 되돌린다
-        setPullOffset(0);
+        applyPullOffset(0);
       }
     };
     const onTouchEnd = (event: TouchEvent) => {
@@ -771,10 +787,10 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       resetPull();
     };
 
-    node.addEventListener('touchstart', onTouchStart, { passive: true });
-    node.addEventListener('touchmove', onTouchMove, { passive: true });
-    node.addEventListener('touchend', onTouchEnd, { passive: true });
-    node.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    node.addEventListener('touchstart', onTouchStart, PASSIVE_TOUCH_OPTIONS);
+    node.addEventListener('touchmove', onTouchMove, PASSIVE_TOUCH_OPTIONS);
+    node.addEventListener('touchend', onTouchEnd, PASSIVE_TOUCH_OPTIONS);
+    node.addEventListener('touchcancel', onTouchCancel, PASSIVE_TOUCH_OPTIONS);
     return () => {
       node.removeEventListener('touchstart', onTouchStart);
       node.removeEventListener('touchmove', onTouchMove);
@@ -928,7 +944,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
 
       <View
         ref={tabContentRef}
-        style={styles.tabContent}
+        style={[styles.tabContent, TOUCH_ACTION_PAN_Y]}
         testID="tab_content"
         onTouchStart={Platform.OS === 'web' ? undefined : handleTouchStart}
         onTouchEnd={Platform.OS === 'web' ? undefined : handleTouchEnd}
@@ -981,6 +997,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
           testID="home_tab"
           style={[
             styles.homeTab,
+            TOUCH_ACTION_PAN_Y,
             pullDragging ? null : PULL_RETURN_TRANSITION,
             // 당겨서 새로고침: 손가락을 따라 화면(Home 내용)이 실제로 아래로 내려온다(최대 56px, 0.45 감쇠)
             { transform: [{ translateY: pullOffset }] },
@@ -1222,7 +1239,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
           <ScrollView
             ref={chatScrollRef}
             testID="chat_message_list"
-            style={styles.chatScroll}
+            style={[styles.chatScroll, TOUCH_ACTION_PAN_Y]}
             contentContainerStyle={styles.chatScrollContent}
             keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
             keyboardShouldPersistTaps="handled"

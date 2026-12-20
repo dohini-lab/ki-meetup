@@ -163,6 +163,7 @@ export const ko = {
     '이 폰트는 {lang} 글자를 지원하지 않아 일부 글자가 대체 표시될 수 있어요',
   previewLabel: '16:9 미리보기',
   photoError: '사진을 불러오지 못했어요. 권한을 확인해 주세요.',
+  bgCompressing: '사진을 압축하는 중…',
 
   // invite
   inviteTitle: '초대 링크',
@@ -426,6 +427,7 @@ export const en: Record<TranslationKey, string> = {
     "This font doesn't support {lang} characters, so some may fall back to another font",
   previewLabel: '16:9 preview',
   photoError: "Couldn't load the photo. Please check permissions.",
+  bgCompressing: 'Compressing photo…',
 
   inviteTitle: 'Invite links',
   humanLinkLabel: 'Invite link for people',
@@ -680,6 +682,7 @@ export const ja: Record<TranslationKey, string> = {
     'このフォントは{lang}に対応していないため、一部の文字は代替表示になります',
   previewLabel: '16:9プレビュー',
   photoError: '写真を読み込めませんでした。権限を確認してください。',
+  bgCompressing: '写真を圧縮しています…',
 
   inviteTitle: '招待リンク',
   humanLinkLabel: '人用の招待リンク',
@@ -937,6 +940,7 @@ export const es: Record<TranslationKey, string> = {
     'Esta fuente no admite caracteres en {lang}; algunos se mostrarán con otra fuente',
   previewLabel: 'Vista previa 16:9',
   photoError: 'No se pudo cargar la foto. Revisa los permisos.',
+  bgCompressing: 'Comprimiendo foto…',
 
   inviteTitle: 'Enlaces de invitación',
   humanLinkLabel: 'Enlace para personas',

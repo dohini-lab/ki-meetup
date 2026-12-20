@@ -8,9 +8,9 @@
  *  - 여기서는 공개 anon 키만 사용한다. 서버 전용 키는 Edge Function에만 있다.
  */
 
-import type { EmotionId, Locale, Member, Message, MessageAttachment, MessageTranslations, MemberRole, ReplyLength, Room, BackgroundSettings, FontId, FontSizeOption } from '../domain/types';
-import { isFontSizeOption, normalizeFontSize } from '../domain/fonts';
+import type { EmotionId, Locale, Member, Message, MessageAttachment, MessageTranslations, MemberRole, ReplyLength, Room, BackgroundSettings } from '../domain/types';
 import { isAvatarRingId, type AvatarRingId } from '../domain/avatar';
+import { parseBackgroundSettings, toStoredBackground, type StoredBackgroundPayload } from '../domain/background';
 import { isDefaultNickname } from '../i18n/locales';
 
 export interface LiveRoomRow {
@@ -125,26 +125,25 @@ export function mapLiveMessage(row: LiveMessageRow): Message {
   return message;
 }
 
-const FONT_IDS: readonly FontId[] = ['noto', 'pretendard', 'nanum', 'jua', 'montserrat'];
-
 function parseBackground(raw: unknown, fallback: BackgroundSettings): BackgroundSettings {
-  if (!raw || typeof raw !== 'object') return fallback;
-  const value = raw as Record<string, unknown>;
-  const fontId = FONT_IDS.includes(value.fontId as FontId) ? (value.fontId as FontId) : fallback.fontId;
-  const brightness = typeof value.brightness === 'number' ? value.brightness : fallback.brightness;
-  const overlay = typeof value.overlay === 'number' ? value.overlay : fallback.overlay;
-  // 글씨 크기는 DB(rooms.background)에 없을 수 있으므로 로컬 저장값(fallback)을 유지한다
-  const fontSize: FontSizeOption = isFontSizeOption(value.fontSize)
-    ? value.fontSize
-    : normalizeFontSize(fallback.fontSize);
-  return {
-    source: value.source === 'custom' && typeof value.customUri === 'string' ? 'custom' : 'default',
-    customUri: typeof value.customUri === 'string' ? value.customUri : undefined,
-    brightness,
-    overlay,
-    fontId,
-    fontSize,
-  };
+  return parseBackgroundSettings(raw, fallback);
+}
+
+/** rooms.background jsonb 값만 배경 설정으로 해석한다 (없거나 잘못된 값이면 null) */
+export function parseStoredBackground(raw: unknown): BackgroundSettings | null {
+  if (!raw || typeof raw !== 'object') return null;
+  return parseBackgroundSettings(raw, {
+    source: 'default',
+    brightness: 1,
+    overlay: 0,
+    fontId: 'noto',
+    fontSize: 'level1',
+  });
+}
+
+/** BackgroundSettings → update_room_background RPC 인자 (fontSize 제외 · 저장 불가 URI면 null) */
+export function toPersistableBackground(background: BackgroundSettings): StoredBackgroundPayload | null {
+  return toStoredBackground(background);
 }
 
 function parseLanguage(raw: unknown): Locale | 'auto' {
@@ -241,6 +240,12 @@ export interface LiveRoomConnection {
    */
   updateMemberProfile: (memberId: string, input: LiveMemberProfileInput) => Promise<boolean>;
   updateRoomTitle: (title: string) => Promise<boolean>;
+  /**
+   * 호스트(방장)가 합방 배경(사진·폰트·밝기·오버레이)을 DB(rooms.background)에 저장한다.
+   *  - update_room_background RPC(SECURITY DEFINER · 호스트만) → 갱신된 rooms 행을 onRoom 으로 돌려준다.
+   *  - 저장 불가 URI(blob:·file://·200,000자 초과 data URL)는 RPC 없이 false.
+   */
+  updateRoomBackground: (background: BackgroundSettings) => Promise<boolean>;
   /** 호스트(방장)가 자기 자신을 제외한 참여자/AI 멤버를 내보낸다 (kick_room_member RPC). */
   kickMember: (memberId: string) => Promise<boolean>;
   /**
@@ -560,6 +565,23 @@ export async function connectLiveRoom(opts: {
         const res = await client.from('rooms').update({ title }).eq('id', roomId).select('*').single();
         if (res.error || !res.data) return false;
         callbacks.onRoom(res.data as LiveRoomRow);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async updateRoomBackground(background: BackgroundSettings): Promise<boolean> {
+      try {
+        // fontSize 는 기기별 설정이라 저장하지 않고, custom 사진은 저장 가능한 작은 data URL/http URL만 보낸다
+        const payload = toPersistableBackground(background);
+        if (!payload) return false;
+        const res = await client.rpc('update_room_background', {
+          p_room_id: roomId,
+          p_background: payload,
+        });
+        if (res.error || !res.data) return false;
+        const row = res.data as LiveRoomRow;
+        if (row && row.id) callbacks.onRoom(row);
         return true;
       } catch {
         return false;

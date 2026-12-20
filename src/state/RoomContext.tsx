@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 
 import { getTrialStatus, canAddDialogueAI, type TrialStatus } from '../domain/pricing';
 import { isPersistableAvatarUri } from '../domain/avatar';
+import { isBackgroundPersistable, sameStoredBackground } from '../domain/background';
 import { MAX_AI_AUTO_TURNS, parseMentions, resolveResponders } from '../domain/mentions';
 import { validateGuestName, validateNickname } from '../domain/nickname';
 import { generateDemoReply, normalizeReplyLength } from '../domain/replyLength';
@@ -22,6 +23,7 @@ import {
   mapLiveMember,
   mapLiveMessage,
   mapLiveRoom,
+  parseStoredBackground,
   sortMessages,
   type LiveMemberProfileInput,
   type LiveMemberRow,
@@ -650,6 +652,14 @@ export function RoomProvider({
   const liveRef = useRef<LiveRoomConnection | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+  // 배경 저장(update_room_background) — 호스트가 바꾼 배경을 DB에 순서대로 저장하고,
+  // 저장 중에는 늦게 도착한 이전 스냅샷·Realtime 행이 화면의 최신 배경을 되돌리지 않게 막는다.
+  const pendingBackgroundRef = useRef<{ seq: number; background: BackgroundSettings } | null>(null);
+  const backgroundSeqRef = useRef(0);
+  /** DB에 마지막으로 반영된(= 확인된) 배경 — 저장 실패 시 되돌릴 값 */
+  const serverBackgroundRef = useRef<BackgroundSettings>(state.room.background);
+  /** 같은 배경 저장 요청을 직렬화하는 체인 (빠른 연속 변경이 순서 뒤집혀 저장되지 않게) */
+  const backgroundSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const localeRef = useRef(locale);
   localeRef.current = locale;
   const initialRoomRef = useRef(state.room);
@@ -684,6 +694,13 @@ export function RoomProvider({
         onSnapshot: (snap) => {
           if (cancelled) return;
           const fallback = initialRoomRef.current;
+          const mappedRoom = mapLiveRoom(snap.room, fallback, code, fallback.replyLength);
+          if (pendingBackgroundRef.current) {
+            // 아직 DB에 저장 중인 배경이 있으면 스냅샷의 이전 배경으로 덮어쓰지 않는다
+            mappedRoom.background = { ...stateRef.current.room.background };
+          } else {
+            serverBackgroundRef.current = mappedRoom.background;
+          }
           const mappedMembers = snap.members.map(mapLiveMember).map((m) => {
             if (m.id !== snap.meMemberId) return m;
             const localized = localizedDefaultNickname(
@@ -704,7 +721,7 @@ export function RoomProvider({
           }
           dispatch({
             type: 'HYDRATE_LIVE',
-            room: mapLiveRoom(snap.room, fallback, code, fallback.replyLength),
+            room: mappedRoom,
             members: filterOutKickedMembers(mappedMembers, kickingIdsRef.current),
             messages: snap.messages.map(mapLiveMessage),
             meId: snap.meMemberId,
@@ -723,7 +740,17 @@ export function RoomProvider({
           dispatch({ type: 'SYNC_MEMBERS', members: visible });
         },
         onRoom: (row: LiveRoomRow) => {
-          if (!cancelled) dispatch({ type: 'SYNC_ROOM_ROW', row, code });
+          if (cancelled) return;
+          const rowBg = parseStoredBackground(row.background);
+          if (rowBg) serverBackgroundRef.current = rowBg;
+          const pending = pendingBackgroundRef.current;
+          if (pending && !(rowBg && sameStoredBackground(rowBg, pending.background))) {
+            // 내 배경 저장이 아직 반영되지 않은 이전 행 — 배경은 로컬 최신값을 유지한다
+            dispatch({ type: 'SYNC_ROOM_ROW', row: { ...row, background: undefined }, code });
+            return;
+          }
+          if (pending) pendingBackgroundRef.current = null;
+          dispatch({ type: 'SYNC_ROOM_ROW', row, code });
         },
         onStatus: (status) => {
           if (cancelled) return;
@@ -932,7 +959,47 @@ export function RoomProvider({
 
   const setBackground = useCallback((patch: Partial<BackgroundSettings>) => {
     if (patch.fontSize) saveStoredFontSize(patch.fontSize);
+    const prev = stateRef.current.room.background;
+    const next: BackgroundSettings = { ...prev, ...patch };
     dispatch({ type: 'SET_BACKGROUND', patch });
+
+    const conn = liveRef.current;
+    if (!conn) return;
+    // 글씨 크기(fontSize)는 기기별 읽기 설정이라 DB로 동기화하지 않는다
+    const patchKeys = Object.keys(patch);
+    if (patchKeys.length === 0 || patchKeys.every((key) => key === 'fontSize')) return;
+    // rooms.background 는 호스트(방장)만 수정할 수 있다 (RPC도 is_room_owner 로 검증) — 참여자는 로컬 미리보기만
+    const activeMeId = liveRef.current?.meMemberId ?? stateRef.current.meId ?? '';
+    const meMember = stateRef.current.members.find((m) => m.id === activeMeId);
+    if (!meMember?.isOwner) return;
+    // 저장 불가 URI(blob:·file://·너무 큰 data URL)는 DB에 보내지 않고 로컬 미리보기만 유지한다
+    if (!isBackgroundPersistable(next) || sameStoredBackground(prev, next)) return;
+
+    backgroundSeqRef.current += 1;
+    const seq = backgroundSeqRef.current;
+    pendingBackgroundRef.current = { seq, background: next };
+    const rollback = () => {
+      if (seq !== backgroundSeqRef.current) return; // 더 최신 변경이 있으면 그 요청 결과가 반영
+      pendingBackgroundRef.current = null;
+      const fallback = serverBackgroundRef.current;
+      dispatch({
+        type: 'SET_BACKGROUND',
+        patch: { ...fallback, fontSize: stateRef.current.room.background.fontSize },
+      });
+    };
+    // 빠른 연속 변경(폰트 5종 연타 등)이 순서 뒤집혀 DB에 남지 않게 요청을 직렬화한다
+    backgroundSaveChainRef.current = backgroundSaveChainRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        if (seq !== backgroundSeqRef.current) return; // 더 새로운 변경이 대기 중이면 건너뜀
+        const ok = await conn.updateRoomBackground(next);
+        if (seq !== backgroundSeqRef.current) return;
+        if (ok) {
+          pendingBackgroundRef.current = null;
+        } else {
+          rollback();
+        }
+      });
   }, []);
 
   const setRoomTitle = useCallback((title: string) => {
