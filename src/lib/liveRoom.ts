@@ -195,7 +195,8 @@ export function isRemoteMemberId(id: string | null | undefined): boolean {
 
 export interface LiveCallbacks {
   onSnapshot: (snapshot: LiveSnapshot) => void;
-  onMessage: (row: LiveMessageRow) => void;
+  /** 새 메시지 행 — insert 응답이면 해당 낙관적 메시지의 clientId 가 함께 온다 (Realtime INSERT 엔 없다) */
+  onMessage: (row: LiveMessageRow, clientId?: string) => void;
   onMembers: (rows: LiveMemberRow[]) => void;
   onRoom: (row: LiveRoomRow) => void;
   onStatus: (status: LiveStatus) => void;
@@ -209,6 +210,8 @@ export interface LiveSendInput {
   emotion?: EmotionId;
   mentionedMemberIds?: string[];
   attachments?: MessageAttachment[];
+  /** 낙관적 UI 임시 메시지와 DB 실제 행을 잇는 클라이언트 id */
+  clientId?: string;
 }
 
 export interface LiveMemberProfileInput {
@@ -504,8 +507,9 @@ export async function connectLiveRoom(opts: {
           .select('*')
           .single();
         if (res.error || !res.data) return false;
-        // Realtime 이벤트와 중복될 수 있으므로 리듀서에서 id 기준으로 합친다.
-        callbacks.onMessage(res.data as LiveMessageRow);
+        // Realtime 이벤트와 중복될 수 있으므로 리듀서에서 id·clientId 기준으로 합친다.
+        // insert 응답에는 낙관적 임시 메시지를 실제 행으로 바꿀 수 있게 clientId 를 함께 넘긴다.
+        callbacks.onMessage(res.data as LiveMessageRow, input.clientId);
         return true;
       } catch {
         return false;

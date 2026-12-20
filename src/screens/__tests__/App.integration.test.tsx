@@ -1368,4 +1368,15 @@ describe('DOM 통합 11 — 입력창 포커스 시 자동 접기와 슬림 입�
     await settle();
     expect(toggle.textContent).toBe(`💬 ${DICTIONARIES.ko.replyLengthNormalShort}`);
   });
+
+  it('라이브 전송 실패(lastSendError)가 기록되면 입력창 위에 전송 실패 안내가 뜬다', async () => {
+    const state: RoomState = {
+      ...freshState(),
+      lastSendError: { clientId: 'client_fail_1', at: Date.now() },
+    };
+    mount(state, 'ko');
+    await settle();
+    await openChatTab();
+    expect(mustTid('composer_send_error').textContent).toBe(DICTIONARIES.ko.sendFailed);
+  });
 });

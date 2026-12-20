@@ -10,6 +10,8 @@ const mock = vi.hoisted(() => {
     rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
     memberRows: [] as Record<string, unknown>[],
     messageRows: [] as Record<string, unknown>[],
+    insertCalls: [] as Record<string, unknown>[],
+    failInsert: false,
     failSnapshot: false,
   };
 
@@ -66,7 +68,28 @@ const mock = vi.hoisted(() => {
       }
       if (table === 'rooms') return makeQuery(() => ({ data: roomRow, error: null }));
       if (table === 'room_members') return makeQuery(() => ({ data: state.memberRows.map((r) => ({ ...r })), error: null }));
-      if (table === 'messages') return makeQuery(() => ({ data: state.messageRows.map((r) => ({ ...r })), error: null }));
+      if (table === 'messages') {
+        const q = makeQuery(() => ({ data: state.messageRows.map((r) => ({ ...r })), error: null }));
+        q.insert = (payload: Record<string, unknown>) => {
+          state.insertCalls.push(payload);
+          const row = {
+            id: 'm-inserted-1',
+            room_id: payload.room_id,
+            member_id: payload.member_id,
+            sender_kind: payload.sender_kind,
+            body: payload.body,
+            original_lang: payload.original_lang,
+            emotion: payload.emotion ?? null,
+            mentioned_member_ids: payload.mentioned_member_ids ?? [],
+            attachments: payload.attachments ?? [],
+            created_at: '2026-12-20T08:10:00.000Z',
+          };
+          return makeQuery(() =>
+            state.failInsert ? { data: null, error: { message: 'insert failed' } } : { data: row, error: null },
+          );
+        };
+        return q;
+      }
       return makeQuery(() => ({ data: null, error: null }));
     },
     realtime: { setAuth: () => Promise.resolve() },
@@ -89,7 +112,13 @@ vi.mock('@supabase/supabase-js', () => ({
   createClient: vi.fn(() => mock.client),
 }));
 
-import { connectLiveRoom, type LiveMemberRow, type LiveRoomConnection, type LiveSnapshot } from '../liveRoom';
+import {
+  connectLiveRoom,
+  type LiveMemberRow,
+  type LiveMessageRow,
+  type LiveRoomConnection,
+  type LiveSnapshot,
+} from '../liveRoom';
 import { canEditMember } from '../../state/RoomContext';
 import { mapLiveMember } from '../liveRoom';
 
@@ -100,12 +129,15 @@ afterEach(() => {
   conn = null;
   mock.state.rpcCalls.length = 0;
   mock.state.messageRows = [];
+  mock.state.insertCalls.length = 0;
+  mock.state.failInsert = false;
   mock.state.failSnapshot = false;
 });
 
 async function connectWith(
   onMembers: (rows: LiveMemberRow[]) => void,
   onSnapshot?: (snapshot: LiveSnapshot) => void,
+  onMessage?: (row: LiveMessageRow, clientId?: string) => void,
 ) {
   mock.state.memberRows = [
     {
@@ -141,7 +173,7 @@ async function connectWith(
     nickname: '',
     callbacks: {
       onSnapshot: onSnapshot ?? (() => undefined),
-      onMessage: () => undefined,
+      onMessage: onMessage ?? (() => undefined),
       onMembers,
       onRoom: () => undefined,
       onStatus: () => undefined,
@@ -245,6 +277,42 @@ describe('편집 권한 판정은 라이브 멤버 매핑과도 일치한다', (
     expect(canEditMember(members, hostId, rows[1]!.id)).toBe(false);
     expect(canEditMember(members, hostId, rows[2]!.id)).toBe(true);
     expect(canEditMember(members, rows[1]!.id, rows[2]!.id)).toBe(false);
+  });
+});
+
+describe('낙관적 전송 — sendMessage insert 응답에 clientId 전달', () => {
+  it('insert 성공 시 실제 DB 행과 함께 clientId 를 onMessage 로 돌려준다', async () => {
+    const onMessage = vi.fn();
+    const c = await connectWith(vi.fn(), undefined, onMessage);
+    expect(c).not.toBeNull();
+    const ok = await c!.sendMessage({
+      body: '바로 뜨는 말풍선',
+      locale: 'ko',
+      mentionedMemberIds: [],
+      clientId: 'client_abc',
+    });
+    expect(ok).toBe(true);
+    expect(mock.state.insertCalls[0]).toMatchObject({
+      room_id: 'room-uuid-1',
+      member_id: 'a1000000-0000-4000-8000-000000000001',
+      sender_kind: 'human',
+      body: '바로 뜨는 말풍선',
+      original_lang: 'ko',
+    });
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    expect(onMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'm-inserted-1', body: '바로 뜨는 말풍선' }),
+      'client_abc',
+    );
+  });
+
+  it('insert 실패 시 false 를 반환하고 onMessage 를 부르지 않는다 (호출자는 낙관적 메시지를 롤백)', async () => {
+    const onMessage = vi.fn();
+    const c = await connectWith(vi.fn(), undefined, onMessage);
+    mock.state.failInsert = true;
+    const ok = await c!.sendMessage({ body: '실패할 메시지', locale: 'ko', clientId: 'client_fail' });
+    expect(ok).toBe(false);
+    expect(onMessage).not.toHaveBeenCalled();
   });
 });
 

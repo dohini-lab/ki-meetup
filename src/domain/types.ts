@@ -67,6 +67,13 @@ export interface Message {
   /** 멘션 규칙으로 계산된 응답 대상 (로컬 데모 표시용) */
   responderIds?: string[];
   respondMode?: 'targeted' | 'all' | 'natural' | 'none';
+  /**
+   * 낙관적 UI 전용 — 라이브 전송 직후 DB insert 응답을 기다리지 않고 먼저 보여 주는 임시 메시지의 클라이언트 id.
+   * DB 실제 행이 도착하면 같은 clientId 의 임시 메시지를 제거하고 실제 행으로 바꾼다.
+   */
+  clientId?: string;
+  /** true면 아직 DB insert 응답을 기다리는 중인 낙관적 메시지 */
+  pending?: boolean;
 }
 
 export type ArtifactKind = 'html' | 'mini_app' | 'file';

@@ -43,12 +43,15 @@ import type {
 } from '../domain/types';
 
 export interface RoomState extends DemoState {
-  /** 로컬 리듀서 ID 카운터 */
+  /**
+   * 로컬 리듀서 ID 카운터 */
   seq: number;
   /** 라이브(실시간 DB) 방에서 현재 사용자의 room_members.id. 없으면 로컬 데모 ME_ID */
   meId?: string;
   /** 라이브 방 스냅샷(HYDRATE_LIVE)을 기다리는 중 — 데모 멤버·메시지를 품지 않은 빈 상태 */
   isLoadingLive?: boolean;
+  /** 마지막 낙관적 전송 실패(롤백) — 전송 실패 안내를 띄우기 위한 기록 */
+  lastSendError?: { clientId: string; at: number };
   /**
    * 상단 새 채팅 배너용 마지막 수신 알림 — 내가 아닌 다른 사람·AI 의 **새** 메시지가
    * UPSERT_MESSAGE(또는 데모 응답 생성)로 추가될 때만 갱신된다.
@@ -170,7 +173,11 @@ export type RoomAction =
   | { type: 'HYDRATE_LIVE'; room: Room; members: Member[]; messages: Message[]; meId: string }
   /** 라이브 연결 실패(오프라인 등) 시 기존 로컬 데모 상태로 안전하게 전환 */
   | { type: 'FALLBACK_DEMO'; now: number; locale?: Locale }
-  | { type: 'UPSERT_MESSAGE'; message: Message }
+  | { type: 'UPSERT_MESSAGE'; message: Message; clientId?: string }
+  /** 낙관적 UI: 전송 직후 DB insert 를 기다리지 않고 임시 메시지를 바로 추가한다 */
+  | { type: 'ADD_OPTIMISTIC_MESSAGE'; message: Message }
+  /** 낙관적 UI 실패: 임시 메시지를 롤백하고 전송 실패 안내를 남긴다 */
+  | { type: 'FAIL_OPTIMISTIC_MESSAGE'; clientId: string; at: number }
   | { type: 'SYNC_MEMBERS'; members: Member[] }
   | { type: 'SYNC_ROOM_ROW'; row: LiveRoomRow; code: string };
 
@@ -462,9 +469,15 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
 
     case 'UPSERT_MESSAGE': {
       const exists = state.messages.some((m) => m.id === action.message.id);
-      const messages = exists
+      let merged = exists
         ? state.messages.map((m) => (m.id === action.message.id ? action.message : m))
-        : sortMessages([...state.messages, action.message]);
+        : [...state.messages, action.message];
+      // insert 응답에 clientId 가 있으면 같은 clientId 의 낙관적 임시 메시지를 제거한다.
+      // (Realtime 으로 이미 같은 실제 id 가 먼저 왔으면 임시 행만 사라지고 중복은 0건)
+      if (action.clientId) {
+        merged = merged.filter((m) => !(m.clientId === action.clientId && m.id !== action.message.id));
+      }
+      const messages = exists ? merged : sortMessages(merged);
       // 새로 추가된 메시지이면서 내가 보낸 것이 아닐 때만 상단 새 채팅 배너 알림을 갱신한다.
       // (내 메시지·중복 실시간 이벤트·HYDRATE_LIVE 스냅샷은 알림을 띄우지 않는다)
       const isNewIncoming = !exists && action.message.memberId !== currentMeId(state);
@@ -478,6 +491,23 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
           preview: incomingPreviewFor(action.message),
           createdAt: action.message.createdAt,
         },
+      };
+    }
+
+    case 'ADD_OPTIMISTIC_MESSAGE': {
+      // 같은 clientId·id 의 임시 메시지가 이미 있으면 중복 추가하지 않는다 (내 메시지라 배너 알림 없음)
+      const already = state.messages.some(
+        (m) => m.id === action.message.id || (action.message.clientId && m.clientId === action.message.clientId),
+      );
+      if (already) return state;
+      return { ...state, messages: sortMessages([...state.messages, action.message]) };
+    }
+
+    case 'FAIL_OPTIMISTIC_MESSAGE': {
+      return {
+        ...state,
+        messages: state.messages.filter((m) => m.clientId !== action.clientId),
+        lastSendError: { clientId: action.clientId, at: action.at },
       };
     }
 
@@ -535,11 +565,12 @@ export interface RoomContextValue {
   setTranslate: (enabled: boolean) => void;
   setReplyLength: (length: ReplyLength) => void;
   toggleReplyLength: () => void;
-  /**
-   * 라이브 방 가벼운 새로고침 — 페이지 전체를 다시 불러오지 않고 rooms·room_members·messages
+  /** 라이브 방 가벼운 새로고침 — 페이지 전체를 다시 불러오지 않고 rooms·room_members·messages
    * 최신 스냅샷만 Supabase에서 바로 다시 읽어 반영한다(HYDRATE_LIVE). 연결이 없으면 false.
    */
   refreshLive: () => Promise<boolean>;
+  /** 마지막 낙관적 전송 실패 — Composer 가 잠깐 안내를 띄우는 데 쓴다 */
+  lastSendError?: { clientId: string; at: number };
 }
 
 const RoomContext = createContext<RoomContextValue | null>(null);
@@ -630,8 +661,8 @@ export function RoomProvider({
             meId: snap.meMemberId,
           });
         },
-        onMessage: (row: LiveMessageRow) => {
-          if (!cancelled) dispatch({ type: 'UPSERT_MESSAGE', message: mapLiveMessage(row) });
+        onMessage: (row: LiveMessageRow, clientId?: string) => {
+          if (!cancelled) dispatch({ type: 'UPSERT_MESSAGE', message: mapLiveMessage(row), clientId });
         },
         onMembers: (rows: LiveMemberRow[]) => {
           if (!cancelled) dispatch({ type: 'SYNC_MEMBERS', members: rows.map(mapLiveMember) });
@@ -685,6 +716,7 @@ export function RoomProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locale, currentMe?.id, currentMe?.name, currentMe?.isOwner]);
 
+  const optimisticSeqRef = useRef(0);
   const sendMessage = useCallback(
     (text: string, locale: Locale, emotion?: EmotionId, attachments?: MessageAttachment[]) => {
       const trimmed = text.trim();
@@ -692,21 +724,38 @@ export function RoomProvider({
       if (conn) {
         if (!trimmed && !(attachments && attachments.length > 0)) return;
         const body = trimmed || `📎 ${attachments?.[0]?.name ?? '첨부'}`;
-        const parsed = parseMentions(trimmed, stateRef.current.members);
+        const current = stateRef.current;
+        const parsed = parseMentions(trimmed, current.members);
+        // 카톡식 낙관적 UI: DB insert(해외 리전 왕복 1~1.5초)를 기다리지 않고
+        // 임시 메시지(clientId)를 0ms 로 바로 추가해 말풍선이 즉시 보이게 한다.
+        optimisticSeqRef.current += 1;
+        const clientId = `client_${Date.now().toString(36)}_${optimisticSeqRef.current}`;
+        const optimistic: Message = {
+          id: `pending_${clientId}`,
+          roomId: current.room.id,
+          memberId: currentMeId(current),
+          body,
+          originalLang: locale,
+          emotion,
+          mentionedIds: parsed.memberIds,
+          attachments,
+          createdAt: new Date().toISOString(),
+          clientId,
+          pending: true,
+        };
+        dispatch({ type: 'ADD_OPTIMISTIC_MESSAGE', message: optimistic });
         void conn
-          .sendMessage({ body, locale, emotion, mentionedMemberIds: parsed.memberIds, attachments })
+          .sendMessage({ body, locale, emotion, mentionedMemberIds: parsed.memberIds, attachments, clientId })
           .then((ok) => {
             if (!ok) {
-              dispatch({
-                type: 'SEND_MESSAGE',
-                text,
-                locale,
-                emotion,
-                attachments,
-                now: Date.now(),
-                withDemoReplies: false,
-              });
+              // 실패 시에만 롤백하고 전송 실패 안내를 띄운다
+              dispatch({ type: 'FAIL_OPTIMISTIC_MESSAGE', clientId, at: Date.now() });
             }
+            // 성공 시에는 liveRoom 의 onMessage(row, clientId) → UPSERT_MESSAGE 가
+            // 같은 clientId 의 임시 메시지를 실제 DB 행으로 교체한다 (Realtime 이 먼저 와도 중복 0건).
+          })
+          .catch(() => {
+            dispatch({ type: 'FAIL_OPTIMISTIC_MESSAGE', clientId, at: Date.now() });
           });
         return;
       }
@@ -853,6 +902,7 @@ export function RoomProvider({
       me,
       trial,
       lastIncoming: state.lastIncoming,
+      lastSendError: state.lastSendError,
       isLoadingLive: Boolean(state.isLoadingLive),
       isLiveMode: Boolean(state.meId),
       dispatch,

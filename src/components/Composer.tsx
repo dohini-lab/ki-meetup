@@ -1,4 +1,4 @@
-import React, { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Keyboard,
@@ -48,15 +48,38 @@ export const Composer = forwardRef<
   { onViewPlans: () => void; onFocusInput?: () => void }
 >(function Composer({ onViewPlans, onFocusInput }, ref) {
   const { t, locale } = useI18n();
-  const { members, me, room, trial, sendMessage, setEmotion, toggleReplyLength } = useRoom();
+  const { members, me, room, trial, sendMessage, setEmotion, toggleReplyLength, lastSendError } = useRoom();
   const [text, setText] = useState('');
   const [caret, setCaret] = useState(0);
   const [selectedEmotion, setSelectedEmotion] = useState<EmotionId | undefined>(undefined);
   const [emotionOpen, setEmotionOpen] = useState(false);
   const [attachments, setAttachments] = useState<MessageAttachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const sendErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attachSeqRef = useRef(0);
   const inputRef = useRef<TextInputInstance>(null);
+
+  // 라이브 전송 실패(낙관적 메시지 롤백) 안내 — 4초 뒤 자동으로 사라진다
+  useEffect(() => {
+    if (!lastSendError) return;
+    setSendError(t('sendFailed'));
+    if (sendErrorTimerRef.current) clearTimeout(sendErrorTimerRef.current);
+    sendErrorTimerRef.current = setTimeout(() => {
+      sendErrorTimerRef.current = null;
+      setSendError(null);
+    }, 4000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastSendError?.clientId, lastSendError?.at]);
+
+  useEffect(() => {
+    return () => {
+      if (sendErrorTimerRef.current) {
+        clearTimeout(sendErrorTimerRef.current);
+        sendErrorTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const nextAttachmentId = () => {
     attachSeqRef.current += 1;
@@ -336,6 +359,12 @@ export const Composer = forwardRef<
       {attachError ? (
         <Text style={styles.attachError} testID="composer_attach_error">
           {attachError}
+        </Text>
+      ) : null}
+
+      {sendError ? (
+        <Text style={styles.attachError} testID="composer_send_error" accessibilityLiveRegion="polite">
+          {sendError}
         </Text>
       ) : null}
 
