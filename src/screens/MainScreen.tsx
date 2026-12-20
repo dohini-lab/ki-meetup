@@ -81,6 +81,34 @@ export function resolveSwipeTab(start: { x: number; y: number }, end: { x: numbe
   return dx < 0 ? 'chat' : 'home';
 }
 
+/** 웹·PWA(홈 화면 추가)에서 헤더의 ↻ 버튼으로 페이지를 새로고침한다 (라이브 방 재조회) */
+export function reloadPage(): void {
+  try {
+    if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+      window.location.reload();
+    }
+  } catch {
+    // 새로고침이 막힌 환경(테스트 등)에서는 아무 일도 하지 않는다
+  }
+}
+
+/** 상단 헤더의 작은 ↻ 새로고침 버튼 (standalone PWA에는 브라우저 새로고침이 없어 추가) */
+function RefreshButton() {
+  const { t } = useI18n();
+  return (
+    <Pressable
+      testID="appbar_refresh"
+      onPress={reloadPage}
+      accessibilityRole="button"
+      accessibilityLabel={t('refresh')}
+      hitSlop={8}
+      style={styles.refreshBtn}
+    >
+      <Text style={styles.refreshBtnText}>↻</Text>
+    </Pressable>
+  );
+}
+
 /**
  * 라이브 방 연결 중 화면 — Supabase 스냅샷이 도착하기 전에는 데모 멤버(민지·피클·키래)를
  * 전혀 렌더하지 않고 깔끔한 연결 중 안내만 보여준다.
@@ -97,6 +125,7 @@ function LiveConnectingScreen() {
               <View style={styles.liveDot} />
               <Text style={styles.liveText}>{t('live')}</Text>
             </View>
+            <RefreshButton />
           </View>
         </View>
       </View>
@@ -346,6 +375,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
               <View style={styles.liveDot} />
               <Text style={styles.liveText}>{t('live')}</Text>
             </View>
+            <RefreshButton />
           </View>
           <View style={styles.appBarActions}>
             <Pressable
@@ -851,6 +881,22 @@ const styles = StyleSheet.create({
   },
   gearBtn: {
     padding: 4,
+  },
+  refreshBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  refreshBtnText: {
+    fontSize: 15,
+    lineHeight: 17,
+    fontWeight: '900',
+    color: colors.teal,
   },
   tabBar: {
     backgroundColor: colors.card,

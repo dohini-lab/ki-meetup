@@ -318,6 +318,28 @@ describe('DOM 통합 2-1 — 참여자 관리: 호스트가 다른 참여자를 
 });
 
 // ---------------------------------------------------------------------------
+// 시나리오 2-2 — 상단 헤더 ↻ 새로고침 버튼 (standalone PWA)
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 2-2 — 상단 헤더 새로고침 버튼', () => {
+  it('헤더에 ↻ 버튼이 보이고 언어에 맞는 접근성 라벨이 붙는다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    const btn = mustTid('appbar_refresh');
+    expect(btn.textContent).toContain('↻');
+    expect(btn.getAttribute('aria-label')).toBe('새로고침');
+    act(() => root!.unmount());
+    root = null;
+    container?.remove();
+    container = null;
+
+    mount(freshState(), 'en');
+    await settle();
+    expect(mustTid('appbar_refresh').getAttribute('aria-label')).toBe('Refresh');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 시나리오 3 — 72시간 경과 시 읽기 전용 전환
 // ---------------------------------------------------------------------------
 
