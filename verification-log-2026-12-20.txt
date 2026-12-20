@@ -140,3 +140,21 @@ CI=1 npx expo export --platform web --max-workers 1 -> exit 0
   bundle has new_chat_banner/tab_chat_unread_badge/refresh_done_toast/pull_refresh_spinner/composer_send_error/ADD_OPTIMISTIC_MESSAGE: true | composer_mic_button/SpeechRecognition/toggleMic: 0 | sbp_ 0 | service_role 0
 main 9fbcb2b -> 9e1f769 -> 8a8e805 -> f71a2fe pushed; gh-pages e38cd97 -> 8efc60a -> efc00f0 -> 2c7f915 pushed; GitHub Pages built 2c7f915 (2026-12-20T10:06:22Z, index-6ff25cf7...js)
 live check temp room verify-final-1797761100 (deleted; verify_rooms_left 0; kiwi-live roster 권력자/김키래/김키클 unchanged): banner 💬 검증손님 + badge 1 -> auto dismiss -> banner tap navigates Meetup (no banner/badge, 2 messages); toolbar 5 buttons no mic; refresh spinner -> ✓ 새로고침 완료 toast 1009ms, navEntries 1; optimistic send first appear 16ms, max duplicates 1, bubbles 3, DB row 1; fresh load no banner/badge (HYDRATE_LIVE); 320px iframe refresh 32x32 gap 6px to actions, scrollWidth 320
+
+=== 전송 후 자판 유지·채팅 말풍선 터치 닫기·실제 시계 시각·당김 물리 드래그·브랜드 한 줄 (2026-12-20 19:12–19:28 KST) ===
+node: /workspace/scratch/kimeet/node/bin/node v26.15.1 (PATH 추가)
+npx tsc --noEmit -> exit 0
+npx vitest run -> exit 0 (27 files, 268 tests passed; new time.test 4, App.integration scenario 10 rewrite + 4 + scenario 10-b 1, Tabs.integration +3)
+CI=1 npx expo export --platform web --max-workers 1 -> exit 0
+  bundle: dist/_expo/static/js/web/index-474bc8a4d3dd8dfcd3bdbdb5ace1b6b7.js (701KB) + index-2ac7f79d7766f5f86326d3a1c75b38eb.js (282KB)
+  bundle has formatMessageTime/CHAT_INTERACTIVE_SELECTOR/CHAT_DRAG_DISMISS_PX/pullOffsetFor/PULL_MAX_OFFSET/APP_BRAND_NAME: true | timeJustNow/방금 전: 0 | SERVICE_ROLE_KEY/service_role: 0
+fixed in real browser: RNW ScrollView keyboardDismissMode="on-drag" called dismissKeyboard on programmatic scrollToEnd -> blur right after send; web now uses none + own DOM click/touchmove listeners
+main 739900c -> 6fd6c54 pushed; gh-pages 5bf06b1 -> 5babd74 pushed; GitHub Pages built 5babd74
+live check (?demo=1&v=final only; kiwi-live untouched):
+  bubble times 오후 06:27 / 06:31 / 06:38 / 06:45 / 07:13 -> after send 오후 07:26
+  click textbox -> type -> click 전송 -> textbox still active, value cleared (focus kept)
+  click bubble text -> activeElement BODY (keyboard dismissed)
+  focus textbox -> click bubble ▶ 바로 실행 -> sandbox modal opens (▶ 1), button not blocked
+  390px iframe: app_brand Ki-Meetup 16px nowrap single line height 21px width 86px; brandWrap right 187 vs actions left 244 (overlap -57px); scrollWidth=clientWidth=390; header text 'Ki-Meetup DEMO ↻ 🌐 KO ⚙️'
+  pull drag physics verified by DOM integration test (translateY(36px) + indicator + transitionDuration 200ms); real touch drag not simulated (tool limit)
+screenshots: browser/kimeet-390-home-brand-2026-12-20-192656.png, browser/kimeet-390-meetup-clock-2026-12-20-192703.png
