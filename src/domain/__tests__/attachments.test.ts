@@ -102,18 +102,26 @@ describe('인라인 동영상 플레이어 반응형 박스 (9:16 · 16:9)', () 
 });
 
 describe('room-files Storage 경로 ({room_id}/{uuid}/{filename})', () => {
-  it('파일명에서 경로 구분자·제어문자를 지우고 한글과 확장자는 유지한다', () => {
+  it('Storage 키는 ASCII만 허용하므로 한글·공백·경로 구분자를 안전한 ASCII 파일명으로 바꾸고 확장자는 보존한다', () => {
     expect(sanitizeStorageFileName('clip.mp4')).toBe('clip.mp4');
     expect(sanitizeStorageFileName('../../etc/passwd')).toBe('passwd');
-    expect(sanitizeStorageFileName('내 동영상 (최종).mov')).toBe('내_동영상_최종_.mov');
+    expect(sanitizeStorageFileName('my video (final).mov')).toBe('my_video_final.mov');
     expect(sanitizeStorageFileName('a/b\\c.webm')).toBe('c.webm');
+    // 한글 파일명은 'file' + 확장자로 — 원본 이름은 attachments.name 에 그대로 남는다
+    expect(sanitizeStorageFileName('내 동영상 (최종).mov')).toBe('file.mov');
+    expect(sanitizeStorageFileName('회의 메모.txt')).toBe('file.txt');
     expect(sanitizeStorageFileName('')).toBe('file');
     expect(sanitizeStorageFileName('...')).toBe('file');
-    // 아주 긴 이름은 80자로 줄인다 (확장자 보존)
-    const long = `${'가'.repeat(120)}.mp4`;
+    // 아주 긴 ASCII 이름은 80자로 줄인다 (확장자 보존)
+    const long = `${'a'.repeat(120)}.mp4`;
     const sanitized = sanitizeStorageFileName(long);
     expect(sanitized.length).toBe(80);
     expect(sanitized.endsWith('.mp4')).toBe(true);
+    expect(sanitized).toBe(`${'a'.repeat(76)}.mp4`);
+    // 어떤 이름이든 Storage 키는 ASCII [A-Za-z0-9._-] 만 포함한다
+    for (const name of ['clip.mp4', '내 동영상 (최종).mov', '회의 메모.txt', '日本語 ファイル.zip', '...']) {
+      expect(sanitizeStorageFileName(name)).toMatch(/^[A-Za-z0-9._-]+$/);
+    }
   });
 
   it('경로는 {room_id}/{uuid}/{filename} 형식으로 만든다', () => {

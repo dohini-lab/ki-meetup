@@ -3,8 +3,9 @@
  * iOS 홈 화면 웹앱(PWA) 노치 상단바 고정 — 고정 쉘 구조 테스트
  *  - 루트는 세로 flex 컬럼, 상단 헤더(app_bar) + Home/Meetup 탭바(tab_bar)는 flexShrink: 0 고정 쉘
  *  - 본문(tab_content)만 flex: 1 + minHeight: 0 으로 남은 공간을 차지한다
- *  - public/index.html: html·body·#root 가 100dvh + overflow hidden 으로 바깥 뷰포트를 잠그고,
- *    app_bar 에 env(safe-area-inset-top), 본문 영역에 overflow-y: auto, 입력창에 safe-area-inset-bottom
+ *  - public/index.html: html·body·#root 가 position: fixed; inset: 0; overflow hidden 으로 뷰포트를 못 박고,
+ *    app_bar 에 max(env(safe-area-inset-top), constant(safe-area-inset-top)), 본문 영역에 overflow-y: auto,
+ *    입력창에 safe-area-inset-bottom
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -111,18 +112,23 @@ describe('PWA 노치 상단바 고정 — 고정 쉘 레이아웃 (DOM)', () => 
 });
 
 describe('PWA 노치 상단바 고정 — public/index.html 뷰포트 잠금 · safe-area CSS', () => {
-  it('html, body, #root 가 100dvh + overflow: hidden 으로 바깥 뷰포트를 잠근다', () => {
-    // html·body 규칙과 #root 규칙 양쪽에 100dvh 와 overflow hidden 이 적용된다
-    const dvhCount = (indexHtml.match(/height:\s*100dvh;/g) ?? []).length;
-    expect(dvhCount).toBeGreaterThanOrEqual(2); // html, body / #root
-    expect(indexHtml).toMatch(/html,\s*\n\s*body\s*\{[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden;/s);
-    expect(indexHtml).toMatch(/#root\s*\{[^}]*height:\s*100dvh;[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s);
-    // 기존 100% fallback 도 유지 (dvh 미지원 브라우저)
-    expect(indexHtml).toMatch(/html,\s*\n\s*body\s*\{[^}]*height:\s*100%;\s*\n\s*height:\s*100dvh;/s);
+  it('html, body, #root 가 position: fixed; inset: 0; overflow: hidden 으로 뷰포트를 못 박는다', () => {
+    // html·body: 화면에 고정 + overflow hidden + overscroll-behavior none (자판·앱 전환에 문서가 밀리지 않는다)
+    expect(indexHtml).toMatch(
+      /html,\s*\n\s*body\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*overflow:\s*hidden;[^}]*overscroll-behavior:\s*none;/s,
+    );
+    // #root: flow 레이아웃의 height: 100dvh 대신 position: fixed; inset: 0; width·height 100%; overflow hidden
+    expect(indexHtml).toMatch(
+      /#root\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s,
+    );
+    // 이전 방식(flow height: 100dvh)은 남아 있지 않다
+    expect(indexHtml).not.toContain('100dvh');
   });
 
-  it('app_bar 는 env(safe-area-inset-top) 만큼 내려가 노치·상태바 아래에 고정된다', () => {
-    expect(indexHtml).toMatch(/\[data-testid="app_bar"\]\s*\{[^}]*padding-top:\s*env\(safe-area-inset-top,\s*0px\)\s*!important;[^}]*flex-shrink:\s*0\s*!important;/s);
+  it('app_bar 는 max(env(safe-area-inset-top, 0px), constant(safe-area-inset-top, 0px)) 만큼 내려가 노치·상태바 아래에 고정된다', () => {
+    expect(indexHtml).toMatch(
+      /\[data-testid="app_bar"\]\s*\{[^}]*padding-top:\s*max\(env\(safe-area-inset-top,\s*0px\),\s*constant\(safe-area-inset-top,\s*0px\)\)\s*!important;[^}]*flex-shrink:\s*0\s*!important;/s,
+    );
     expect(indexHtml).toMatch(/\[data-testid="tab_bar"\]\s*\{[^}]*flex-shrink:\s*0\s*!important;/s);
   });
 

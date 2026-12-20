@@ -443,14 +443,14 @@ describe('동영상·파일 업로드 (room-files Storage)', () => {
   it('uploadRoomFile 은 room-files/{room_id}/{uuid}/{filename} 로 업로드하고 서명 URL을 돌려준다', async () => {
     const c = await connectWith(vi.fn());
     const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'video/mp4' });
-    const res = await c!.uploadRoomFile({ data: blob, fileName: '내 동영상.mp4', mimeType: 'video/mp4' });
+    const res = await c!.uploadRoomFile({ data: blob, fileName: 'my video.mp4', mimeType: 'video/mp4' });
     expect(res).not.toBeNull();
 
     const parts = res!.storagePath.split('/');
     expect(parts).toHaveLength(3);
     expect(parts[0]).toBe('room-uuid-1');
     expect(parts[1]).toMatch(/^[0-9a-f-]{8,}$/i);
-    expect(parts[2]).toBe('내_동영상.mp4');
+    expect(parts[2]).toBe('my_video.mp4');
 
     expect(mock.state.storageUploads).toHaveLength(1);
     expect(mock.state.storageUploads[0]).toMatchObject({
@@ -466,6 +466,17 @@ describe('동영상·파일 업로드 (room-files Storage)', () => {
       expiresIn: ROOM_FILE_SIGNED_URL_TTL_SEC,
     });
     expect(res!.signedUrl).toContain(`/sign/room-files/${res!.storagePath}?token=sig`);
+  });
+
+  it('한글 파일명은 Storage 키가 ASCII 로 바뀌어 업로드된다 (Invalid key 방지 — 원본 이름은 attachment.name 에 유지)', async () => {
+    const c = await connectWith(vi.fn());
+    const res = await c!.uploadRoomFile({
+      data: new Blob([new Uint8Array([1])], { type: 'text/plain' }),
+      fileName: '회의 메모.txt',
+      mimeType: 'text/plain',
+    });
+    expect(res).not.toBeNull();
+    expect(res!.storagePath).toMatch(/^room-uuid-1\/[0-9a-f-]{8,}\/file\.txt$/i);
   });
 
   it('업로드가 실패(413 등)하면 null 을 돌려주고 서명 URL을 발급하지 않는다', async () => {

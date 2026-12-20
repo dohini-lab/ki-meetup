@@ -103,6 +103,64 @@ describe('viewportLock — 앱 복귀 시 뷰포트 스크롤 원복', () => {
     expect(doc.documentElement.scrollTop).toBe(58);
   });
 
+  it('iOS 자판이 열렸다 닫힐 때 visualViewport resize/scroll 마다 원복하고, 해제 후에는 부르지 않는다', () => {
+    const winTarget = makeEventTarget();
+    const docTarget = makeEventTarget();
+    const vvTarget = makeEventTarget();
+    const scrollTo = vi.fn();
+    const win = { scrollTo, ...winTarget, visualViewport: vvTarget };
+    const doc = {
+      visibilityState: 'visible',
+      documentElement: { scrollTop: 58 },
+      body: { scrollTop: 58 },
+      ...docTarget,
+    };
+
+    const cleanup = installViewportScrollReset(win, doc);
+    expect(vvTarget.count('resize')).toBe(1);
+    expect(vvTarget.count('scroll')).toBe(1);
+
+    // 자판이 열리며 iOS WebKit 이 뷰포트를 위로 밀어 올림 → resize 즉시 (0, 0) 원복
+    vvTarget.dispatch('resize');
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(doc.documentElement.scrollTop).toBe(0);
+    expect(doc.body.scrollTop).toBe(0);
+
+    // 자판이 닫힐 때의 visualViewport scroll 에서도 원복
+    scrollTo.mockClear();
+    doc.documentElement.scrollTop = 58;
+    doc.body.scrollTop = 58;
+    vvTarget.dispatch('scroll');
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(doc.documentElement.scrollTop).toBe(0);
+    expect(doc.body.scrollTop).toBe(0);
+
+    // 해제(cleanup) 후에는 visualViewport 리스너도 제거된다
+    cleanup();
+    expect(vvTarget.count('resize')).toBe(0);
+    expect(vvTarget.count('scroll')).toBe(0);
+    scrollTo.mockClear();
+    doc.documentElement.scrollTop = 58;
+    vvTarget.dispatch('resize');
+    vvTarget.dispatch('scroll');
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(doc.documentElement.scrollTop).toBe(58);
+  });
+
+  it('visualViewport 가 없는 환경에서도 안전하게 설치·해제된다', () => {
+    const winTarget = makeEventTarget();
+    const docTarget = makeEventTarget();
+    const cleanup = installViewportScrollReset({ scrollTo: vi.fn(), ...winTarget }, { ...docTarget });
+    expect(typeof cleanup).toBe('function');
+    expect(() => cleanup()).not.toThrow();
+    // visualViewport 에 addEventListener 가 없는 객체여도 안전
+    const cleanup2 = installViewportScrollReset(
+      { scrollTo: vi.fn(), ...winTarget, visualViewport: {} },
+      { ...docTarget },
+    );
+    expect(() => cleanup2()).not.toThrow();
+  });
+
   it('window/document 에 addEventListener 가 없으면(SSR 등) 아무 것도 하지 않고 안전한 해제 함수를 돌려준다', () => {
     const cleanup = installViewportScrollReset({}, {});
     expect(typeof cleanup).toBe('function');

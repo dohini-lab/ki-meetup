@@ -127,17 +127,27 @@ export function videoBoxSize(
 // Supabase Storage `room-files` 경로 ({room_id}/{uuid}/{filename})
 // ---------------------------------------------------------------------------
 
-/** Storage 경로에 쓸 안전한 파일명 — 경로 구분자·제어문자 제거, 한글은 유지, 확장자 보존 */
+/**
+ * Storage 경로에 쓸 안전한 파일명 — Supabase Storage 키는 ASCII 만 허용하므로(AI/한글 키는 400 Invalid key)
+ * 영문·숫자·._- 외 문자는 '_'로 바꾸고, 남는 이름이 없으면 'file' + 확장자로 대체한다.
+ * 원본 파일명(한글 등)은 attachments.name 에 그대로 보관하고 표시·다운로드 파일명에도 원본을 쓴다.
+ */
 export function sanitizeStorageFileName(name: string): string {
   const base = (name ?? '').split(/[\\/]/).pop() ?? '';
-  const cleaned = base
+  const ascii = base
     .normalize('NFKC')
-    .replace(/[^\p{L}\p{N}._-]+/gu, '_')
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
     .replace(/\.{2,}/g, '.')
-    .replace(/^[._]+/, '')
-    .replace(/_+/g, '_')
-    .slice(-80);
-  return cleaned.length > 0 ? cleaned : 'file';
+    .replace(/_{2,}/g, '_');
+  const extMatch = /\.[A-Za-z0-9]{1,10}$/.exec(ascii);
+  const ext = extMatch ? extMatch[0] : '';
+  const maxStem = Math.max(1, 80 - ext.length);
+  let stem = (ext ? ascii.slice(0, -ext.length) : ascii)
+    .replace(/^[._]+|_+$/g, '')
+    .slice(0, maxStem);
+  if (!stem) stem = 'file';
+  const out = `${stem}${ext}`;
+  return out.length > 0 ? out : 'file';
 }
 
 /** room-files 버킷 안 저장 경로: {room_id}/{uuid}/{filename} */
