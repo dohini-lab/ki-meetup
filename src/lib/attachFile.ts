@@ -10,6 +10,8 @@ export interface PickedFile {
   mimeType?: string;
   sizeBytes: number;
   uri?: string;
+  /** 업로드용 원본 File (웹 구현에서만 채워진다) */
+  localFile?: Blob;
 }
 
 export type PickFileResult =

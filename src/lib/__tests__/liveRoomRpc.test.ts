@@ -19,6 +19,11 @@ const mock = vi.hoisted(() => {
     deferMembers: false,
     /** 배경 저장 RPC(update_room_background) 실패 모드 */
     failBackground: false,
+    /** room-files Storage mock 기록 */
+    storageUploads: [] as { bucket: string; path: string; contentType?: string; size?: number }[],
+    storageSigned: [] as { bucket: string; path: string; expiresIn: number }[],
+    storageRemoved: [] as string[][],
+    failStorageUpload: false,
     releaseMembers: null as null | (() => void),
   };
 
@@ -127,6 +132,36 @@ const mock = vi.hoisted(() => {
       }
       return makeQuery(() => ({ data: null, error: null }));
     },
+    storage: {
+      from: (bucket: string) => ({
+        upload: (path: string, data: unknown, opts?: { contentType?: string }) => {
+          state.storageUploads.push({
+            bucket,
+            path,
+            contentType: opts?.contentType,
+            size: (data as { size?: number } | null)?.size,
+          });
+          return Promise.resolve(
+            state.failStorageUpload
+              ? { data: null, error: { message: 'Payload too large' } }
+              : { data: { path }, error: null },
+          );
+        },
+        createSignedUrl: (path: string, expiresIn: number) => {
+          state.storageSigned.push({ bucket, path, expiresIn });
+          return Promise.resolve({
+            data: {
+              signedUrl: `https://example.supabase.co/storage/v1/object/sign/room-files/${path}?token=sig`,
+            },
+            error: null,
+          });
+        },
+        remove: (paths: string[]) => {
+          state.storageRemoved.push([...paths]);
+          return Promise.resolve({ data: [], error: null });
+        },
+      }),
+    },
     realtime: { setAuth: () => Promise.resolve() },
     channel: () => {
       const ch: Record<string, unknown> = {};
@@ -148,6 +183,7 @@ vi.mock('@supabase/supabase-js', () => ({
 }));
 
 import {
+  ROOM_FILE_SIGNED_URL_TTL_SEC,
   connectLiveRoom,
   type LiveMemberRow,
   type LiveMessageRow,
@@ -172,6 +208,10 @@ afterEach(() => {
   mock.state.failBackground = false;
   mock.state.deferMembers = false;
   mock.state.releaseMembers = null;
+  mock.state.storageUploads.length = 0;
+  mock.state.storageSigned.length = 0;
+  mock.state.storageRemoved.length = 0;
+  mock.state.failStorageUpload = false;
 });
 
 async function connectWith(
@@ -392,6 +432,139 @@ describe('낙관적 전송 — sendMessage insert 응답에 clientId 전달', ()
     const ok = await c!.sendMessage({ body: '실패할 메시지', locale: 'ko', clientId: 'client_fail' });
     expect(ok).toBe(false);
     expect(onMessage).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 동영상·파일 업로드 — room-files Storage 버킷
+// ---------------------------------------------------------------------------
+
+describe('동영상·파일 업로드 (room-files Storage)', () => {
+  it('uploadRoomFile 은 room-files/{room_id}/{uuid}/{filename} 로 업로드하고 서명 URL을 돌려준다', async () => {
+    const c = await connectWith(vi.fn());
+    const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'video/mp4' });
+    const res = await c!.uploadRoomFile({ data: blob, fileName: '내 동영상.mp4', mimeType: 'video/mp4' });
+    expect(res).not.toBeNull();
+
+    const parts = res!.storagePath.split('/');
+    expect(parts).toHaveLength(3);
+    expect(parts[0]).toBe('room-uuid-1');
+    expect(parts[1]).toMatch(/^[0-9a-f-]{8,}$/i);
+    expect(parts[2]).toBe('내_동영상.mp4');
+
+    expect(mock.state.storageUploads).toHaveLength(1);
+    expect(mock.state.storageUploads[0]).toMatchObject({
+      bucket: 'room-files',
+      path: res!.storagePath,
+      contentType: 'video/mp4',
+      size: 4,
+    });
+    expect(mock.state.storageSigned).toHaveLength(1);
+    expect(mock.state.storageSigned[0]).toMatchObject({
+      bucket: 'room-files',
+      path: res!.storagePath,
+      expiresIn: ROOM_FILE_SIGNED_URL_TTL_SEC,
+    });
+    expect(res!.signedUrl).toContain(`/sign/room-files/${res!.storagePath}?token=sig`);
+  });
+
+  it('업로드가 실패(413 등)하면 null 을 돌려주고 서명 URL을 발급하지 않는다', async () => {
+    const c = await connectWith(vi.fn());
+    mock.state.failStorageUpload = true;
+    const res = await c!.uploadRoomFile({
+      data: new Blob(['x'], { type: 'application/octet-stream' }),
+      fileName: 'big.zip',
+      mimeType: 'application/zip',
+    });
+    expect(res).toBeNull();
+    expect(mock.state.storageSigned).toHaveLength(0);
+  });
+
+  it('resolveAttachmentUrl 은 저장 경로로 새 서명 URL을 발급하고, 빈 경로는 null 이다', async () => {
+    const c = await connectWith(vi.fn());
+    const url = await c!.resolveAttachmentUrl('room-uuid-1/uuid-1/clip.webm');
+    expect(url).toBe(
+      'https://example.supabase.co/storage/v1/object/sign/room-files/room-uuid-1/uuid-1/clip.webm?token=sig',
+    );
+    expect(mock.state.storageSigned[0]).toMatchObject({
+      bucket: 'room-files',
+      path: 'room-uuid-1/uuid-1/clip.webm',
+      expiresIn: ROOM_FILE_SIGNED_URL_TTL_SEC,
+    });
+    expect(await c!.resolveAttachmentUrl('')).toBeNull();
+  });
+
+  it('deleteRoomFile 은 room-files 에서 객체를 지운다 (메시지 저장 실패 시 고아 객체 정리)', async () => {
+    const c = await connectWith(vi.fn());
+    expect(await c!.deleteRoomFile('room-uuid-1/uuid-1/clip.mp4')).toBe(true);
+    expect(mock.state.storageRemoved).toEqual([['room-uuid-1/uuid-1/clip.mp4']]);
+  });
+
+  it('sendMessage 첨부 저장은 blob: URI·localFile 을 제거하고 storagePath 와 서명 URL만 DB에 넣는다', async () => {
+    const c = await connectWith(vi.fn());
+    const ok = await c!.sendMessage({
+      body: '🎬 clip.mp4',
+      locale: 'ko',
+      clientId: 'client_v1',
+      attachments: [
+        {
+          id: 'att_1',
+          kind: 'video',
+          name: 'clip.mp4',
+          mimeType: 'video/mp4',
+          sizeBytes: 2048,
+          uri: 'blob:http://localhost/abc',
+          storagePath: 'room-uuid-1/uuid-1/clip.mp4',
+          localFile: new Blob(['x'], { type: 'video/mp4' }),
+        },
+      ],
+    });
+    expect(ok).toBe(true);
+    const saved = mock.state.insertCalls[0]!.attachments as Record<string, unknown>[];
+    expect(saved).toEqual([
+      {
+        id: 'att_1',
+        kind: 'video',
+        name: 'clip.mp4',
+        mimeType: 'video/mp4',
+        sizeBytes: 2048,
+        storagePath: 'room-uuid-1/uuid-1/clip.mp4',
+      },
+    ]);
+    // blob: URI · localFile 은 DB JSON 에 절대 들어가지 않는다
+    expect(JSON.stringify(saved)).not.toContain('blob:');
+    expect(JSON.stringify(saved)).not.toContain('localFile');
+  });
+
+  it('업로드된 첨부의 서명 URL과 storagePath 는 그대로 DB에 저장된다', async () => {
+    const c = await connectWith(vi.fn());
+    const signed = 'https://example.supabase.co/storage/v1/object/sign/room-files/room-uuid-1/uuid-1/clip.mp4?token=sig';
+    await c!.sendMessage({
+      body: '🎬 clip.mp4',
+      locale: 'ko',
+      attachments: [
+        {
+          id: 'att_2',
+          kind: 'video',
+          name: 'clip.mp4',
+          mimeType: 'video/mp4',
+          sizeBytes: 2048,
+          uri: signed,
+          storagePath: 'room-uuid-1/uuid-1/clip.mp4',
+        },
+      ],
+    });
+    expect(mock.state.insertCalls[0]!.attachments).toEqual([
+      {
+        id: 'att_2',
+        kind: 'video',
+        name: 'clip.mp4',
+        mimeType: 'video/mp4',
+        sizeBytes: 2048,
+        uri: signed,
+        storagePath: 'room-uuid-1/uuid-1/clip.mp4',
+      },
+    ]);
   });
 });
 

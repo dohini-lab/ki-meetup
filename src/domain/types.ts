@@ -42,16 +42,27 @@ export interface Member {
 
 export type MessageTranslations = Partial<Record<Locale, string>>;
 
-/** 메시지에 함께 보내는 첨부 (사진 썸네일 · 파일명/크기) */
+/** 메시지에 함께 보내는 첨부 (사진 썸네일 · 동영상 · 파일명/크기) */
 export interface MessageAttachment {
   id: string;
-  kind: 'image' | 'file';
+  /** image: 사진 썸네일 · video: 인라인 플레이어 · file: 파일 카드 */
+  kind: 'image' | 'file' | 'video';
   name: string;
   mimeType?: string;
   /** 바이트. 알 수 없으면 0 */
   sizeBytes: number;
-  /** 사진 미리보기용 URI (data URI · blob · file URI) */
+  /** 사진 미리보기 · 동영상 재생 · 파일 열기용 URI (data URI · blob: · Supabase 서명 URL) */
   uri?: string;
+  /**
+   * Supabase Storage `room-files` 버킷에 업로드된 경로({room_id}/{uuid}/{filename}).
+   * 라이브 방에서 동영상·파일(웹 사진 포함) 업로드 후 저장되며, 서명 URL이 만료되면 이 경로로 다시 발급한다.
+   */
+  storagePath?: string;
+  /**
+   * 업로드 전 브라우저 원본 File/Blob — 라이브 방에서 Storage로 올릴 때만 쓰는 클라이언트 전용 값.
+   * DB(messages.attachments)에는 절대 저장하지 않는다 (src/lib/liveRoom.ts sanitizeAttachments).
+   */
+  localFile?: Blob;
 }
 
 export interface Message {

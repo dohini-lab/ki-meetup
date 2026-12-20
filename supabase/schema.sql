@@ -911,12 +911,14 @@ create policy invites_delete_owner on public.invites
 --    · 아바타: {auth.uid()}/avatar/{uuid}  (최대 5MB)
 --    · 방 배경: {room_id}/{uuid}           (최대 10MB)
 --    · 결과물 파일: {room_id}/{uuid}        (최대 100MB)
+--    · 채팅 첨부(동영상·파일): {room_id}/{uuid}/{filename} (최대 50MB · 비공개 + 서명 URL)
 -- ---------------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values
   ('avatars', 'avatars', false, 5242880, array['image/jpeg', 'image/png', 'image/webp', 'image/heic']),
   ('room-backgrounds', 'room-backgrounds', false, 10485760, array['image/jpeg', 'image/png', 'image/webp', 'image/heic']),
-  ('artifacts', 'artifacts', false, 104857600, null)
+  ('artifacts', 'artifacts', false, 104857600, null),
+  ('room-files', 'room-files', false, 52428800, null)
 on conflict (id) do nothing;
 
 drop policy if exists avatars_own_all on storage.objects;
@@ -946,6 +948,19 @@ create policy artifacts_member on storage.objects
   )
   with check (
     bucket_id = 'artifacts'
+    and public.is_room_member(((storage.foldername(name))[1])::uuid)
+  );
+
+-- 채팅 동영상·파일 첨부 버킷 — 해당 방 room_members 인증 사용자만 업로드·조회(서명 URL)·삭제 가능
+drop policy if exists room_files_member on storage.objects;
+create policy room_files_member on storage.objects
+  for all to authenticated
+  using (
+    bucket_id = 'room-files'
+    and public.is_room_member(((storage.foldername(name))[1])::uuid)
+  )
+  with check (
+    bucket_id = 'room-files'
     and public.is_room_member(((storage.foldername(name))[1])::uuid)
   );
 

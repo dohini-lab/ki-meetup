@@ -9,6 +9,7 @@
  */
 
 import type { EmotionId, Locale, Member, Message, MessageAttachment, MessageTranslations, MemberRole, ReplyLength, Room, BackgroundSettings } from '../domain/types';
+import { buildRoomFilePath, ROOM_FILES_BUCKET } from '../domain/attachments';
 import { isAvatarRingId, type AvatarRingId } from '../domain/avatar';
 import { parseBackgroundSettings, toStoredBackground, type StoredBackgroundPayload } from '../domain/background';
 import { isDefaultNickname } from '../i18n/locales';
@@ -249,6 +250,19 @@ export interface LiveRoomConnection {
   /** 호스트(방장)가 자기 자신을 제외한 참여자/AI 멤버를 내보낸다 (kick_room_member RPC). */
   kickMember: (memberId: string) => Promise<boolean>;
   /**
+   * 동영상·파일을 Supabase Storage `room-files` 버킷({room_id}/{uuid}/{filename})에 업로드하고
+   * 저장 경로(storagePath)와 재생/다운로드용 서명 URL을 돌려준다. 실패(용량·권한·네트워크) 시 null.
+   */
+  uploadRoomFile: (input: {
+    data: Blob;
+    fileName: string;
+    mimeType?: string;
+  }) => Promise<{ storagePath: string; signedUrl: string } | null>;
+  /** 저장된 room-files 객체의 새 서명 URL 발급 (서명 URL 만료 시 재생성에 사용) */
+  resolveAttachmentUrl: (storagePath: string) => Promise<string | null>;
+  /** 업로드 후 메시지 저장 실패 시 고아 객체 정리 (room-files 삭제) */
+  deleteRoomFile: (storagePath: string) => Promise<boolean>;
+  /**
    * 가벼운 인앱 새로고침 — 페이지 전체를 reload 하지 않고 rooms·room_members·messages 의
    * 최신 스냅샷만 Supabase에서 바로 다시 읽어 onSnapshot 으로 반영한다(보통 0.2초 내외).
    * 실패(타임아웃·오류) 시 false.
@@ -264,6 +278,19 @@ const SUBSCRIBE_TIMEOUT_MS = 10_000;
 const MESSAGE_LIMIT = 500;
 /** 첨부 JSON이 너무 크면 이미지 data URI를 DB에 넣지 않는다 (메시지 행 비대화 방지) */
 const MAX_ATTACHMENTS_JSON = 180_000;
+/** room-files 서명 URL 유효 기간 — 1년 (만료돼도 MessageBubble 이 storagePath 로 재발급) */
+export const ROOM_FILE_SIGNED_URL_TTL_SEC = 60 * 60 * 24 * 365;
+
+/** Storage 경로용 짧은 UUID — crypto.randomUUID 가 없으면 대체 ID */
+export function randomStorageId(): string {
+  try {
+    const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+    if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  } catch {
+    // ignore
+  }
+  return `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -283,20 +310,30 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 
 function sanitizeAttachments(list: MessageAttachment[] | undefined): MessageAttachment[] {
   if (!list || list.length === 0) return [];
-  const plain = list.map((att) => ({
-    id: att.id,
-    kind: att.kind,
-    name: att.name,
-    mimeType: att.mimeType,
-    sizeBytes: att.sizeBytes,
-    uri: att.uri,
-  }));
+  // localFile(브라우저 File/Blob)은 절대 DB로 보내지 않고, blob:/file: URI는 다른 기기에서 열 수 없으므로 제거한다.
+  const plain = list.map((att) => {
+    const uri =
+      att.uri && !att.uri.startsWith('blob:') && !att.uri.startsWith('file:')
+        ? att.uri
+        : undefined;
+    return {
+      id: att.id,
+      kind: att.kind,
+      name: att.name,
+      mimeType: att.mimeType,
+      sizeBytes: att.sizeBytes,
+      uri,
+      ...(att.storagePath ? { storagePath: att.storagePath } : {}),
+    };
+  });
   try {
     if (JSON.stringify(plain).length <= MAX_ATTACHMENTS_JSON) return plain;
   } catch {
     // 직렬화 실패 시 메타만 저장
   }
-  return plain.map((att) => (att.kind === 'image' ? { ...att, uri: undefined } : att));
+  return plain.map((att) =>
+    att.kind === 'image' && !att.storagePath ? { ...att, uri: undefined } : att,
+  );
 }
 
 interface JoinSharedRoomRpcResult {
@@ -583,6 +620,54 @@ export async function connectLiveRoom(opts: {
         const row = res.data as LiveRoomRow;
         if (row && row.id) callbacks.onRoom(row);
         return true;
+      } catch {
+        return false;
+      }
+    },
+    async uploadRoomFile(input: {
+      data: Blob;
+      fileName: string;
+      mimeType?: string;
+    }): Promise<{ storagePath: string; signedUrl: string } | null> {
+      try {
+        // 경로: room-files/{room_id}/{uuid}/{filename} — Storage RLS 가 첫 폴더(room_id)로 방 멤버를 검증한다
+        const storagePath = buildRoomFilePath(roomId, input.fileName, randomStorageId());
+        const bucket = client.storage.from(ROOM_FILES_BUCKET);
+        const upload = await bucket.upload(storagePath, input.data, {
+          contentType: input.mimeType || 'application/octet-stream',
+          upsert: false,
+          cacheControl: '3600',
+        });
+        if (upload.error) return null;
+        let signedUrl = '';
+        try {
+          const signed = await bucket.createSignedUrl(storagePath, ROOM_FILE_SIGNED_URL_TTL_SEC);
+          if (!signed.error && signed.data?.signedUrl) signedUrl = signed.data.signedUrl;
+        } catch {
+          // 서명 URL 발급 실패는 storagePath 로 나중에 다시 발급받을 수 있다 (MessageBubble 재시도)
+        }
+        return { storagePath, signedUrl };
+      } catch {
+        return null;
+      }
+    },
+    async resolveAttachmentUrl(storagePath: string): Promise<string | null> {
+      try {
+        if (!storagePath) return null;
+        const signed = await client.storage
+          .from(ROOM_FILES_BUCKET)
+          .createSignedUrl(storagePath, ROOM_FILE_SIGNED_URL_TTL_SEC);
+        if (signed.error || !signed.data?.signedUrl) return null;
+        return signed.data.signedUrl;
+      } catch {
+        return null;
+      }
+    },
+    async deleteRoomFile(storagePath: string): Promise<boolean> {
+      try {
+        if (!storagePath) return false;
+        const res = await client.storage.from(ROOM_FILES_BUCKET).remove([storagePath]);
+        return !res.error;
       } catch {
         return false;
       }

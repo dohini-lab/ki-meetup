@@ -13,7 +13,12 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
-import { formatFileSize } from '../domain/attachments';
+import {
+  formatFileSize,
+  MAX_ROOM_FILE_BYTES,
+  resolveAttachmentKind,
+  revokeObjectUrl,
+} from '../domain/attachments';
 import { EMOTIONS } from '../domain/emotions';
 import {
   applyMention,
@@ -170,15 +175,18 @@ export const Composer = forwardRef<
   };
 
   const removeAttachment = (id: string) => {
+    // 전송 전 지운 첨부의 로컬 blob: 미리보기 URL은 바로 해제한다
+    const target = attachments.find((a) => a.id === id);
+    if (target) revokeObjectUrl(target.uri);
     setAttachments((prev) => prev.filter((a) => a.id !== id));
   };
 
-  /** 📷 사진: 갤러리에서 사진 고르기 (expo-image-picker) */
+  /** 📷 사진/동영상: 갤러리에서 사진 또는 동영상 고르기 (expo-image-picker) */
   const pickPhoto = async () => {
     setAttachError(null);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
+        mediaTypes: ['images', 'videos'],
         quality: 0.8,
       });
       if (!result.canceled && result.assets && result.assets[0]) {
@@ -187,15 +195,30 @@ export const Composer = forwardRef<
           fileName?: string | null;
           fileSize?: number | null;
           mimeType?: string | null;
+          type?: string | null;
+          file?: Blob | null;
         };
+        const isVideoAsset =
+          assetAny.type === 'video' || (assetAny.mimeType ?? '').toLowerCase().startsWith('video/');
+        const fallbackName = isVideoAsset ? `video_${Date.now()}.mp4` : `photo_${Date.now()}.jpg`;
+        const name = assetAny.fileName || fallbackName;
+        const mimeType = assetAny.mimeType ?? (isVideoAsset ? 'video/mp4' : 'image/jpeg');
+        const kind = resolveAttachmentKind(name, mimeType);
+        const sizeBytes = assetAny.fileSize ?? 0;
+        // 동영상은 50MB까지만 첨부할 수 있다 (Supabase room-files 버킷 상한과 동일)
+        if (kind !== 'image' && sizeBytes > MAX_ROOM_FILE_BYTES) {
+          setAttachError(t('attachmentTooLarge'));
+          return;
+        }
         addAttachments([
           {
             id: nextAttachmentId(),
-            kind: 'image',
-            name: assetAny.fileName || `photo_${Date.now()}.jpg`,
-            mimeType: assetAny.mimeType ?? 'image/jpeg',
-            sizeBytes: assetAny.fileSize ?? 0,
+            kind,
+            name,
+            mimeType,
+            sizeBytes,
             uri: asset.uri,
+            ...(assetAny.file ? { localFile: assetAny.file } : {}),
           },
         ]);
       }
@@ -204,7 +227,7 @@ export const Composer = forwardRef<
     }
   };
 
-  /** 📎 파일: 웹은 <input type="file">, 네이티브는 미지원 안내 */
+  /** 📎 파일: 웹은 <input type="file">, 네이티브는 미지원 안내 — 동영상(.mp4 · .mov · .webm)도 여기서 고를 수 있다 */
   const pickFile = async () => {
     setAttachError(null);
     try {
@@ -215,15 +238,21 @@ export const Composer = forwardRef<
       }
       if (result.status !== 'picked') return;
       const file = result.file;
-      const isImage = (file.mimeType ?? '').startsWith('image/');
+      const kind = resolveAttachmentKind(file.name, file.mimeType);
+      // 동영상·일반 파일은 50MB까지 (사진은 기존처럼 data URI 미리보기)
+      if (kind !== 'image' && file.sizeBytes > MAX_ROOM_FILE_BYTES) {
+        setAttachError(t('attachmentTooLarge'));
+        return;
+      }
       addAttachments([
         {
           id: nextAttachmentId(),
-          kind: isImage ? 'image' : 'file',
+          kind,
           name: file.name,
           mimeType: file.mimeType,
           sizeBytes: file.sizeBytes,
-          uri: isImage ? file.uri : undefined,
+          uri: file.uri,
+          ...(file.localFile ? { localFile: file.localFile } : {}),
         },
       ]);
     } catch {
@@ -333,7 +362,13 @@ export const Composer = forwardRef<
             <View
               key={att.id}
               testID={`composer_attachment_chip_${att.id}`}
-              accessibilityLabel={att.kind === 'image' ? t('attachmentPhotoLabel') : t('attachmentFileLabel')}
+              accessibilityLabel={
+                att.kind === 'image'
+                  ? t('attachmentPhotoLabel')
+                  : att.kind === 'video'
+                    ? t('attachmentVideoLabel')
+                    : t('attachmentFileLabel')
+              }
               style={styles.attachChip}
             >
               {att.kind === 'image' && att.uri ? (
@@ -344,14 +379,18 @@ export const Composer = forwardRef<
                   style={styles.attachThumb}
                 />
               ) : (
-                <Text style={styles.attachChipIcon}>📎</Text>
+                <Text style={styles.attachChipIcon}>{att.kind === 'video' ? '🎬' : '📎'}</Text>
               )}
               <View style={styles.attachChipInfo}>
                 <Text style={styles.attachChipName} numberOfLines={1}>
                   {att.name}
                 </Text>
                 <Text style={styles.attachChipSize}>
-                  {att.kind === 'image' ? t('attachmentPhotoLabel') : formatFileSize(att.sizeBytes)}
+                  {att.kind === 'image'
+                    ? t('attachmentPhotoLabel')
+                    : att.kind === 'video'
+                      ? `${t('attachmentVideoLabel')} · ${formatFileSize(att.sizeBytes)}`
+                      : formatFileSize(att.sizeBytes)}
                 </Text>
               </View>
               <Pressable

@@ -13,11 +13,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const { imagePickerMock, clipboardMock, pickFileMock } = vi.hoisted(() => ({
   imagePickerMock: vi.fn(async () => ({ canceled: true }) as {
     canceled: boolean;
-    assets?: { uri: string; fileName?: string; fileSize?: number; mimeType?: string }[];
+    assets?: {
+      uri: string;
+      fileName?: string;
+      fileSize?: number;
+      mimeType?: string;
+      type?: string;
+      file?: Blob;
+    }[];
   }),
   clipboardMock: vi.fn(async () => true),
   pickFileMock: vi.fn(async () => ({ status: 'canceled' }) as
-    | { status: 'picked'; file: { name: string; mimeType?: string; sizeBytes: number; uri?: string } }
+    | {
+        status: 'picked';
+        file: { name: string; mimeType?: string; sizeBytes: number; uri?: string; localFile?: Blob };
+      }
     | { status: 'canceled' }
     | { status: 'unsupported' }),
 }));
@@ -1395,6 +1405,134 @@ describe('DOM 통합 9 — 컴팩트 글쓰기 박스: 감정 팝오버·멘션 
     await settle();
     expect(mustTid('composer_attach_error').textContent).toContain(DICTIONARIES.ko.composerFileUnsupported);
     expect(tid('composer_attachment_chips')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 9-b — 동영상 첨부 인라인 <video> 재생·일반 파일 다운로드 링크
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 9-b — 동영상 첨부 인라인 <video> 재생과 파일 다운로드 링크', () => {
+  it('파일 첨부로 동영상을 고르면 🎬 칩이 뜨고, 전송하면 말풍선에 인라인 <video controls playsInline preload="metadata"> 플레이어·파일명·다운로드 버튼이 표시된다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+
+    pickFileMock.mockResolvedValueOnce({
+      status: 'picked',
+      file: {
+        name: 'clip.mp4',
+        mimeType: 'video/mp4',
+        sizeBytes: 2048,
+        uri: 'blob:http://localhost/clip.mp4',
+        localFile: new File([new Uint8Array([1, 2, 3])], 'clip.mp4', { type: 'video/mp4' }),
+      },
+    });
+    clickTid('composer_file_button');
+    await settle();
+    const chips = mustTid('composer_attachment_chips');
+    expect(chips.textContent).toContain('🎬');
+    expect(chips.textContent).toContain('clip.mp4');
+    expect(chips.textContent).toContain(DICTIONARIES.ko.attachmentVideoLabel);
+    expect(chips.textContent).toContain('2.0 KB');
+    expect(chips.querySelector('[aria-label="동영상 첨부"]')).not.toBeNull();
+
+    clickTid('composer_send');
+    await settle();
+    expect(tid('composer_attachment_chips')).toBeNull();
+
+    const videoCard = document.querySelector('[data-testid^="message_attachment_video_"]') as HTMLElement | null;
+    expect(videoCard).not.toBeNull();
+    const player = videoCard!.querySelector('video') as HTMLVideoElement | null;
+    expect(player).not.toBeNull();
+    expect(player!.hasAttribute('controls')).toBe(true);
+    expect(player!.hasAttribute('playsinline')).toBe(true);
+    expect(player!.getAttribute('preload')).toBe('metadata');
+    expect(player!.getAttribute('src')).toBe('blob:http://localhost/clip.mp4');
+    // 반응형 박스(16:9 기본 280×158)
+    expect(player!.style.width).toBe('100%');
+    expect(videoCard!.textContent).toContain('clip.mp4');
+
+    // 파일명 옆 다운로드 버튼 (blob: URI + download 속성)
+    const download = videoCard!.querySelector('a[download]') as HTMLAnchorElement | null;
+    expect(download).not.toBeNull();
+    expect(download!.getAttribute('href')).toBe('blob:http://localhost/clip.mp4');
+    expect(download!.getAttribute('download')).toBe('clip.mp4');
+    expect(download!.textContent).toContain(DICTIONARIES.ko.attachmentDownload);
+  });
+
+  it('📷 사진 버튼(images + videos)에서도 동영상을 고를 수 있고, 50MB를 넘는 동영상·파일은 첨부되지 않고 안내를 띄운다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+
+    imagePickerMock.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: 'blob:http://localhost/cam.mov',
+          fileName: 'cam.mov',
+          fileSize: 1024,
+          mimeType: 'video/quicktime',
+          type: 'video',
+        },
+      ],
+    });
+    clickTid('composer_photo_button');
+    await settle();
+    expect(imagePickerMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mediaTypes: ['images', 'videos'] }),
+    );
+    expect(mustTid('composer_attachment_chips').textContent).toContain('🎬');
+    expect(mustTid('composer_attachment_chips').textContent).toContain('cam.mov');
+    const removeBtn = document.querySelector('[data-testid^="composer_attachment_remove_"]') as HTMLElement | null;
+    click(removeBtn);
+    await settle();
+    expect(tid('composer_attachment_chips')).toBeNull();
+
+    // 50MB 초과 동영상 파일 → 첨부되지 않고 안내
+    pickFileMock.mockResolvedValueOnce({
+      status: 'picked',
+      file: {
+        name: 'huge.mp4',
+        mimeType: 'video/mp4',
+        sizeBytes: 50 * 1024 * 1024 + 1,
+        uri: 'blob:http://localhost/huge.mp4',
+      },
+    });
+    clickTid('composer_file_button');
+    await settle();
+    expect(mustTid('composer_attach_error').textContent).toContain(DICTIONARIES.ko.attachmentTooLarge);
+    expect(tid('composer_attachment_chips')).toBeNull();
+  });
+
+  it('일반 파일 첨부도 uri가 있으면 카드 전체가 다운로드 링크가 되어 탭해 다운로드/열기할 수 있다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+    pickFileMock.mockResolvedValueOnce({
+      status: 'picked',
+      file: {
+        name: '기획서.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 15360,
+        uri: 'blob:http://localhost/plan.pdf',
+      },
+    });
+    clickTid('composer_file_button');
+    await settle();
+    clickTid('composer_send');
+    await settle();
+    const fileCard = document.querySelector('[data-testid^="message_attachment_file_"]') as HTMLElement | null;
+    expect(fileCard).not.toBeNull();
+    const link = fileCard!.querySelector('a[data-testid^="message_attachment_file_link_"]') as HTMLAnchorElement | null;
+    expect(link).not.toBeNull();
+    expect(link!.getAttribute('href')).toBe('blob:http://localhost/plan.pdf');
+    expect(link!.getAttribute('download')).toBe('기획서.pdf');
+    expect(link!.textContent).toContain('📎');
+    expect(link!.textContent).toContain('기획서.pdf');
+    expect(link!.textContent).toContain('15 KB');
+    expect(link!.textContent).toContain(DICTIONARIES.ko.attachmentDownload);
   });
 });
 

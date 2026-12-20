@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { getTrialStatus, canAddDialogueAI, type TrialStatus } from '../domain/pricing';
+import { isBlobUri, revokeObjectUrl } from '../domain/attachments';
 import { isPersistableAvatarUri } from '../domain/avatar';
 import { isBackgroundPersistable, sameStoredBackground } from '../domain/background';
 import { MAX_AI_AUTO_TURNS, parseMentions, resolveResponders } from '../domain/mentions';
@@ -80,6 +81,15 @@ export interface IncomingMessageNotice {
  *  - 본문이 있으면 공백을 한 줄로 정리해 앞부분만 남기고,
  *  - 본문이 비어 있고 첨부만 있으면 `📎 {첨부 이름}` 을 보여 준다.
  */
+/** 첨부에서 클라이언트 전용 localFile(브라우저 File/Blob)만 떼어낸 사본 — 상태·DB에는 이 값만 남긴다 */
+export function stripLocalAttachment(att: MessageAttachment): MessageAttachment {
+  const copy: MessageAttachment = { id: att.id, kind: att.kind, name: att.name, sizeBytes: att.sizeBytes };
+  if (att.mimeType !== undefined) copy.mimeType = att.mimeType;
+  if (att.uri !== undefined) copy.uri = att.uri;
+  if (att.storagePath !== undefined) copy.storagePath = att.storagePath;
+  return copy;
+}
+
 export const INCOMING_PREVIEW_MAX_CHARS = 140;
 export function incomingPreviewFor(message: Message): string {
   const body = (message.body ?? '').replace(/\s+/g, ' ').trim();
@@ -606,6 +616,8 @@ export interface RoomContextValue {
   refreshLive: () => Promise<boolean>;
   /** 마지막 낙관적 전송 실패 — Composer 가 잠깐 안내를 띄우는 데 쓴다 */
   lastSendError?: { clientId: string; at: number };
+  /** room-files 저장 경로(storagePath)로 새 서명 URL 발급 — 만료된 동영상·파일을 다시 불러올 때 사용 */
+  resolveAttachmentUrl: (storagePath: string) => Promise<string | null>;
 }
 
 const RoomContext = createContext<RoomContextValue | null>(null);
@@ -807,10 +819,15 @@ export function RoomProvider({
   const sendMessage = useCallback(
     (text: string, locale: Locale, emotion?: EmotionId, attachments?: MessageAttachment[]) => {
       const trimmed = text.trim();
+      const rawAttachments = attachments && attachments.length > 0 ? attachments : undefined;
+      // localFile(브라우저 File/Blob)은 상태·DB에 남기지 않는다 — 라이브 업로드에만 쓰고 벗긴다
+      const plainAttachments = rawAttachments?.map(stripLocalAttachment);
       const conn = liveRef.current;
       if (conn) {
-        if (!trimmed && !(attachments && attachments.length > 0)) return;
-        const body = trimmed || `📎 ${attachments?.[0]?.name ?? '첨부'}`;
+        if (!trimmed && !rawAttachments) return;
+        const firstAtt = rawAttachments?.[0];
+        const attachmentMarker = firstAtt?.kind === 'video' ? '🎬' : '📎';
+        const body = trimmed || `${attachmentMarker} ${firstAtt?.name ?? '첨부'}`;
         const current = stateRef.current;
         const parsed = parseMentions(trimmed, current.members);
         // 카톡식 낙관적 UI: DB insert(해외 리전 왕복 1~1.5초)를 기다리지 않고
@@ -825,28 +842,89 @@ export function RoomProvider({
           originalLang: locale,
           emotion,
           mentionedIds: parsed.memberIds,
-          attachments,
+          attachments: plainAttachments,
           createdAt: new Date().toISOString(),
           clientId,
           pending: true,
         };
         dispatch({ type: 'ADD_OPTIMISTIC_MESSAGE', message: optimistic });
-        void conn
-          .sendMessage({ body, locale, emotion, mentionedMemberIds: parsed.memberIds, attachments, clientId })
-          .then((ok) => {
-            if (!ok) {
-              // 실패 시에만 롤백하고 전송 실패 안내를 띄운다
-              dispatch({ type: 'FAIL_OPTIMISTIC_MESSAGE', clientId, at: Date.now() });
+        // 로컬 blob: 미리보기/다운로드 URL — 실제 행으로 교체되거나 실패하면 해제한다
+        const localBlobUris = (rawAttachments ?? [])
+          .map((a) => a.uri)
+          .filter((u): u is string => isBlobUri(u));
+        const failSend = async (uploadedPaths: string[]) => {
+          if (uploadedPaths.length > 0) {
+            await Promise.all(
+              uploadedPaths.map((p) => conn.deleteRoomFile(p).catch(() => false)),
+            );
+          }
+          localBlobUris.forEach(revokeObjectUrl);
+          dispatch({ type: 'FAIL_OPTIMISTIC_MESSAGE', clientId, at: Date.now() });
+        };
+        const run = async () => {
+          let finalAttachments = plainAttachments;
+          const uploadedPaths: string[] = [];
+          // 1) 동영상·파일(웹 사진 포함)은 Supabase Storage room-files 버킷에 먼저 올린다
+          if (rawAttachments?.some((a) => a.localFile)) {
+            const uploaded = await Promise.all(
+              rawAttachments.map(async (att): Promise<MessageAttachment | null> => {
+                if (!att.localFile) return stripLocalAttachment(att);
+                const res = await conn.uploadRoomFile({
+                  data: att.localFile,
+                  fileName: att.name,
+                  mimeType: att.mimeType,
+                });
+                if (!res) return null;
+                uploadedPaths.push(res.storagePath);
+                return {
+                  ...stripLocalAttachment(att),
+                  storagePath: res.storagePath,
+                  // blob: 대신 서명 URL 저장 (서명 URL이 비면 storagePath 로 나중에 발급)
+                  uri: res.signedUrl || undefined,
+                };
+              }),
+            );
+            if (uploaded.some((a) => a === null)) {
+              await failSend(uploadedPaths);
+              return;
             }
-            // 성공 시에는 liveRoom 의 onMessage(row, clientId) → UPSERT_MESSAGE 가
-            // 같은 clientId 의 임시 메시지를 실제 DB 행으로 교체한다 (Realtime 이 먼저 와도 중복 0건).
-          })
-          .catch(() => {
-            dispatch({ type: 'FAIL_OPTIMISTIC_MESSAGE', clientId, at: Date.now() });
-          });
+            finalAttachments = uploaded as MessageAttachment[];
+          }
+          // 2) 메시지 행 insert — 성공하면 onMessage(row, clientId) → UPSERT_MESSAGE 가 임시 메시지를 교체
+          let ok = false;
+          try {
+            ok = await conn.sendMessage({
+              body,
+              locale,
+              emotion,
+              mentionedMemberIds: parsed.memberIds,
+              attachments: finalAttachments,
+              clientId,
+            });
+          } catch {
+            ok = false;
+          }
+          if (!ok) {
+            await failSend(uploadedPaths);
+            return;
+          }
+          // 실제 행(signedUrl)으로 바뀐 뒤 로컬 blob: 미리보기 URL을 조금 늦게 해제한다
+          setTimeout(() => localBlobUris.forEach(revokeObjectUrl), 5000);
+        };
+        void run().catch(() => {
+          void failSend([]);
+        });
         return;
       }
-      dispatch({ type: 'SEND_MESSAGE', text, locale, emotion, attachments, now: Date.now(), withDemoReplies: true });
+      dispatch({
+        type: 'SEND_MESSAGE',
+        text,
+        locale,
+        emotion,
+        attachments: plainAttachments,
+        now: Date.now(),
+        withDemoReplies: true,
+      });
     },
     [],
   );
@@ -1036,6 +1114,16 @@ export function RoomProvider({
     }
   }, []);
 
+  const resolveAttachmentUrl = useCallback(async (storagePath: string): Promise<string | null> => {
+    const conn = liveRef.current;
+    if (!conn || !storagePath) return null;
+    try {
+      return await conn.resolveAttachmentUrl(storagePath);
+    } catch {
+      return null;
+    }
+  }, []);
+
   const me = useMemo(
     () => state.members.find((m) => m.id === meId) ?? state.members[0] ?? EMPTY_ME,
     [state.members, meId],
@@ -1070,6 +1158,7 @@ export function RoomProvider({
       setReplyLength,
       toggleReplyLength,
       refreshLive,
+      resolveAttachmentUrl,
     }),
     [
       state,
@@ -1091,6 +1180,7 @@ export function RoomProvider({
       setReplyLength,
       toggleReplyLength,
       refreshLive,
+      resolveAttachmentUrl,
     ],
   );
 
