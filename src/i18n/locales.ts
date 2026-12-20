@@ -248,7 +248,7 @@ export const ko = {
   demoNowExpired: '만료 (읽기 전용)',
   demoReset: '데모 대화 초기화',
   licensesEntry: '오픈소스 라이선스 (SIL OFL 1.1)',
-  aboutNote: '1차 MVP · 로컬 데모 상태 · 결제 모듈 미연결 · 초기비용 0원',
+  aboutNote: '1차 MVP · Supabase 실시간 연동 · 결제 모듈 미연결 · 초기비용 0원',
   revenueNote: '확인된 실현 수익 0원 유지',
   licensesTitle: '오픈소스 라이선스',
   licensesIntro:
@@ -485,7 +485,7 @@ export const en: Record<TranslationKey, string> = {
   demoNowExpired: 'Expired (read-only)',
   demoReset: 'Reset demo conversation',
   licensesEntry: 'Open-source licenses (SIL OFL 1.1)',
-  aboutNote: 'MVP 1 · local demo state · no payment module · ₩0 upfront cost',
+  aboutNote: 'MVP 1 · Supabase live sync · no payment module · ₩0 upfront cost',
   revenueNote: 'Confirmed realized revenue remains ₩0',
   licensesTitle: 'Open-source licenses',
   licensesIntro:
@@ -717,7 +717,7 @@ export const ja: Record<TranslationKey, string> = {
   demoNowExpired: '期限切れ（閲覧専用）',
   demoReset: 'デモ会話をリセット',
   licensesEntry: 'オープンソースライセンス（SIL OFL 1.1）',
-  aboutNote: '第1次MVP・ローカルデモ状態・決済モジュール未接続・初期費用0ウォン',
+  aboutNote: '第1次MVP・Supabaseリアルタイム連携・決済モジュール未接続・初期費用0ウォン',
   revenueNote: '確認済みの実現売上は0ウォン維持',
   licensesTitle: 'オープンソースライセンス',
   licensesIntro:
@@ -955,7 +955,7 @@ export const es: Record<TranslationKey, string> = {
   demoNowExpired: 'Caducada (solo lectura)',
   demoReset: 'Reiniciar conversación de demo',
   licensesEntry: 'Licencias de código abierto (SIL OFL 1.1)',
-  aboutNote: 'MVP 1 · estado de demo local · sin módulo de pago · 0 ₩ de costo inicial',
+  aboutNote: 'MVP 1 · sincronización en vivo con Supabase · sin módulo de pago · 0 ₩ de costo inicial',
   revenueNote: 'Ingresos realizados confirmados: 0 ₩',
   licensesTitle: 'Licencias de código abierto',
   licensesIntro:
