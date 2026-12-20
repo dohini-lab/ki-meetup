@@ -309,3 +309,21 @@
 | 스크린샷 | `browser/kimeet-settings-fontsize-level1-2026-12-20-193714.png` · `browser/kimeet-settings-fontsize-level4-2026-12-20-193724.png` · `browser/kimeet-chat-fontsize-level4-2026-12-20-193754.png` · `browser/kimeet-fontpicker-fontsize-level4-fixed-2026-12-20-194120.png` · `browser/kimeet-home-fontsize-level4-2026-12-20-194142.png` |
 | 데이터 보존 | 검증은 `?demo=1` 로컬 데모에서만 진행. **`kiwi-live` 방(권력자·김키클·김키래) 데이터는 열지도·건드리지도 않았음** |
 | 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결, 초기비용 0원, 외부 유료 호출 0회) |
+
+## ⚡ 참여자 내보내기 클릭 즉시 반영 — 낙관적 제거 + 실패 롤백 · RPC 성공 즉시 반환 · 중복 클릭 방지 (2026-12-20 20:15–20:30 KST)
+| 항목 | 결과 |
+|---|---|
+| 증상 | 사용자가 `+ 참여자 관리` 모달에서 `내보내기`를 누르면 해당 참여자가 모달 목록에 그대로 남아 닫기·새로고침 후에야 사라졌다. |
+| 원인 | `MembersModal`의 `내보내기` 버튼은 `MembersModal.tsx`에 있었고(브리프의 `InviteModal.tsx`는 초대 링크 모달이라 무관), `RoomContext.removeMember`가 **DB RPC(`kick_room_member`) 응답 → `liveRoom.kickMember` 안의 `room_members` 재조회 await 가 모두 끝난 뒤에야** `REMOVE_MEMBER`를 dispatch했다. 해외 리전 왕복 RPC(실측 189ms)+재조회가 끝날 때까지(네트워크 상황에 따라 수 초) 목록·홈 그리드가 그대로여서 "안 지워진다"로 보였다. 재조회가 실패/지연되면 `catch → false`로 즉시 제거 자체가 취소됐다. |
+| 낙관적 제거 + 롤백 (`src/state/RoomContext.tsx`) | `removeMember`: 권한 확인 직후 **`dispatch({type:'REMOVE_MEMBER'})`를 먼저 실행**해 모달 목록·홈 참여자 그리드가 0ms로 갱신. 라이브 원격 멤버만 `conn.kickMember` 호출, 실패 시 새 `RESTORE_MEMBER`(원래 `index` 그대로 복원, 중복 방지)로 롤백. 로컬 데모 멤버(UUID 아님)는 기존처럼 서버 호출 없이 즉시 제거. |
+| RPC 성공 즉시 반환 (`src/lib/liveRoom.ts`) | `kickMember`: `kick_room_member` RPC가 `true`를 돌려주면 **멤버 목록 재조회를 await 하지 않고 바로 true 반환**; 최신 `room_members` 조회는 백그라운드(`Promise.resolve(...).then(onMembers).catch`)로 돌려 다른 기기·서버와 맞춘다. |
+| 되살아남 방지 | `kickingIdsRef`(진행 중 id 집합) + `filterOutKickedMembers()`: 내보내기 진행 중 늦게 도착한 `SYNC_MEMBERS`·`HYDRATE_LIVE` 스냅샷에서 해당 id를 걸러 방금 내보낸 멤버가 목록에 되살아나지 않는다. 서버 목록에 없으면 추적 해제. |
+| 중복 클릭 방지 | `MembersModal` `kickingId` 상태 + 컨텍스트 `kickingMemberId` 노출, 해당 멤버 `내보내기` 버튼 `disabled` 및 `remove()` 재진입 가드, `removeMember`도 진행 중 id면 false. |
+| 테스트 | `npx tsc --noEmit` exit 0 · `npx vitest run` **28파일 282테스트 전부 통과** (신규 5건: `roomState.test.ts` +2 — 낙관적 제거→`RESTORE_MEMBER` 롤백 원래 순서 복원·중복 방지, `filterOutKickedMembers`, `liveRoomRpc.test.ts` +2 — 멤버 재조회를 붙잡아 둬도 `kickMember`가 즉시 true·재조회는 백그라운드 `onMembers`, 방장 본인/RPC 실패 false, `App.integration.test.tsx` +1 — 클릭 직후 settle 없이 모달 목록·홈 참여자 카드 동시 소멸) |
+| 빌드 | `CI=1 npx expo export --platform web --max-workers 1` 성공 — `index-5b56227d3dac51470878448eff7ce820.js` 708KB + lazy `index-67d9f328….js` 282KB, 번들에 `RESTORE_MEMBER`·`kickingMemberId` 포함, `sbp_`·`service_role` 0건 |
+| 배포 | `main` `c115d45` · `gh-pages` `62bc143`(`404.html`=index.html, `.nojekyll` 유지) · GitHub Pages `built` (`62bc143…`, 2026-12-20T11:18:35Z, index.html이 `index-5b56227d…js` 참조) |
+| 검증 ① 배포 번들 `?demo=1` | 원격 실브라우저 도구가 `energy_exhausted`(사용량 소진)로 막혀, **배포된 GitHub Pages 번들(`index-5b56227d…js`)을 happy-dom 브라우저로 실제 로드**해 검증: 참여자 관리 모달의 `remove_member_u_minji` 클릭 → **16.4ms** 만에 모달 목록과 홈 참여자 카드(`participant_card_u_minji`) 동시 소멸, `Removed 민지` 안내. |
+| 검증 ② 배포 번들 라이브 임시 방 (`?room=verify-dom-mxvr9049`, 확인 후 DB 삭제) | 배포 번들이 실제 Supabase에 익명 호스트로 입장 → Node 익명 세션 2개(사람 `검증손님`·AI 게스트 `검증AI`) 합류(Realtime으로 홈 카드 3장 확인) → 모달에서 `검증손님` 내보내기 클릭 → **10.9ms** 만에 모달 목록·홈 카드 소멸(새로고침 없음), 1.5초 뒤에도 유지, DB `room_members`에서도 삭제 확인(`Host / 검증AI`) → `검증AI` 클릭 → **8.7ms** 만에 소멸, DB `Host`만 남음 → 새 탭으로 다시 열었을 때 두 멤버 카드 없음. |
+| 검증 ③ 라이브 RPC 규칙 (Node 실측, 임시 방 `verify-kick-mxvr6y1w` 삭제 완료) | `kick_room_member` 응답 200(true) **189ms**, 직후 조회에서 대상 없음. 비방장 호출 → `NOT_ROOM_OWNER`, 방장 본인 → `CANNOT_KICK_OWNER`. |
+| 데이터 보존 | 검증용 임시 방 2개(`verify-kick-…`, `verify-dom-…`) 삭제 완료(`verify rooms left: 0`). **`kiwi-live` 방(권력자·김키클·김키래)은 열지도·건드리지도 않음** |
+| 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결, 초기비용 0원, 외부 유료 호출 0회) |

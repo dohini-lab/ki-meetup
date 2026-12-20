@@ -175,3 +175,15 @@ live check (?demo=1 only; kiwi-live untouched):
   stage layers grown with scale; at level4 title/subtitle fitW & fitH true; 320px/390px iframe scrollWidth=innerWidth=320/390, no clipping
   note: separate FontPickerModal.tsx did not exist; font picker lives in BackgroundEditModal.tsx so size chips were added there
 screenshots: browser/kimeet-settings-fontsize-level1-2026-12-20-193714.png, kimeet-settings-fontsize-level4-2026-12-20-193724.png, kimeet-chat-fontsize-level4-2026-12-20-193754.png, kimeet-fontpicker-fontsize-level4-fixed-2026-12-20-194120.png, kimeet-home-fontsize-level4-2026-12-20-194142.png
+
+[kick immediate UI 2026-12-20 20:15-20:30 KST]
+node: v26.15.1 (PATH /workspace/scratch/kimeet/node/bin)
+npx tsc --noEmit -> exit 0
+npx vitest run -> exit 0 (28 files, 282 tests; new: roomState +2 optimistic/rollback + filterOutKickedMembers, liveRoomRpc +2 kickMember non-blocking/background refetch, App.integration +1 immediate modal+home removal)
+CI=1 npx expo export --platform web --max-workers 1 -> exit 0 (index-5b56227d3dac51470878448eff7ce820.js 708KB + lazy 282KB)
+main c115d45 pushed; gh-pages 62bc143 pushed; GitHub Pages built 62bc143 2026-12-20T11:18:35Z serving index-5b56227d…js
+browser_* tool unavailable: energy_exhausted (usage credits used up) -> verified deployed bundle with happy-dom Browser instead:
+  deployed ?demo=1: remove_member_u_minji click -> modal+home gone in 16.4ms, notice "Removed 민지"
+  deployed live room verify-dom-mxvr9049 (deleted after): host=deployed bundle anon session; REST guests 검증손님(human)/검증AI(ai); click -> gone 10.9ms (modal+home), DB room_members Host/검증AI after 1.5s still gone; AI kick -> gone 8.7ms, DB Host only; reopen -> kicked cards absent; room deleted (left 0)
+  live RPC verify-kick-mxvr6y1w (deleted after): kick_room_member 200 true in 189ms; non-owner NOT_ROOM_OWNER; host self CANNOT_KICK_OWNER
+kiwi-live untouched
