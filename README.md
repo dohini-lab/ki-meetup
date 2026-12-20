@@ -27,7 +27,7 @@ npm run export:web   # 정적 웹 번들 (expo export --platform web → dist/)
 | **B 시안 방송형 합방 UI** — `Ki-Meetup · LIVE` 상단 배지, 사람+AI 프로필 구분, 텍스트 레이어 분리형 배경 | `src/components/BroadcastStage.tsx` (글자 없는 B 베이스 `assets/backgrounds/collab-bg-b-base.png` + 제목·자막 텍스트 레이어 분리 합성), `src/components/ParticipantStrip.tsx`, `src/components/MessageBubble.tsx` |
 | **4개 언어 i18n** (ko·en·ja·es 즉시 전환) + **실시간 번역 토글 UI** | `src/i18n/locales.ts`, `src/i18n/index.tsx`, `src/domain/translation.ts`, `src/components/MessageBubble.tsx` (토글 OFF 기본, ON이면 원문+번역 동시 표시·캐시·없으면 원문만) |
 | **닉네임 가중치 20포인트 검증기** (한글 2pt·영문/숫자 1pt·최소 2pt·실시간 잔여 포인트) + **프로필 편집** (닉네임·아바타·소개) | `src/domain/nickname.ts`, `src/modals/ProfileEditModal.tsx` |
-| **합방 배경화면 편집** (기본 B 시안 + 사용자 사진 선택 + 밝기/오버레이) + **SIL OFL 1.1 무료 폰트 5종 선택** | `src/modals/BackgroundEditModal.tsx`, `src/domain/fonts.ts`, `src/domain/fontAssets.ts`, `assets/fonts/*`, `assets/licenses/*`, `src/modals/LicenseModal.tsx` |
+| **합방 배경화면 편집** (기본 B 시안 + 사용자 사진 선택 + 기본 복원) + **SIL OFL 1.1 무료 폰트 5종 선택** | `src/modals/BackgroundEditModal.tsx`, `src/domain/fonts.ts`, `src/domain/fontAssets.ts`, `assets/fonts/*`, `assets/licenses/*`, `src/modals/LicenseModal.tsx` |
 | **URL 초대 링크 생성·입장 모달** (사람 링크 + 외부 AI 일회성 토큰 URL + 입장 시뮬레이션) | `src/modals/InviteModal.tsx` |
 | **`@멘션` 자동완성 · 6종 감정 칩 · IT 결과물 샌드박스 `바로 실행` 미리보기 카드** | `src/domain/mentions.ts`, `src/domain/emotions.ts`, `src/components/Composer.tsx`, `src/components/MessageBubble.tsx` (ArtifactCard), `src/modals/SandboxModal.tsx`, `src/components/SandboxFrame.web.tsx` / `SandboxFrame.tsx`, `src/modals/FileModal.tsx` |
 | **요금·72시간 카운팅 UI** (`room_created_at` 기준, 대화 AI 3명 무료 / 4명째 유료 안내, 도구 AI 인원 제외·별도 크레딧, 결제 미연결) | `src/domain/pricing.ts`, `src/components/PricingBanner.tsx`, `src/modals/PricingModal.tsx`, `src/modals/MembersModal.tsx` |
@@ -46,7 +46,7 @@ ki-meetup/
 │   ├── domain/        nickname · pricing · mentions · emotions · translation · fonts · replyLength · invite · mockData · types (+ __tests__)
 │   ├── i18n/          locales.ts (ko/en/ja/es) · index.tsx
 │   ├── state/         RoomContext.tsx (useReducer 로컬 데모 상태)
-│   ├── components/    BroadcastStage · PricingBanner · ParticipantStrip · MessageBubble · Composer · ModalSheet · MiniSlider · SandboxFrame(.web)
+│   ├── components/    BroadcastStage · PricingBanner · ParticipantStrip · MessageBubble · Composer · ModalSheet · SandboxFrame(.web)
 │   ├── modals/        Invite · ProfileEdit · BackgroundEdit · Pricing · Settings · License · Members · Sandbox · File
 │   ├── screens/       MainScreen.tsx
 │   └── lib/           supabaseConfig.ts

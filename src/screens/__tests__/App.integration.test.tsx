@@ -421,6 +421,11 @@ describe('DOM 통합 6 — 배경 편집: 폰트 5종·지원 언어 경고·사
     expect(tid('background_modal')).not.toBeNull();
     expect(bodyText()).toContain('SIL OFL 1.1');
     expect(bodyText()).toContain(DICTIONARIES.ko.previewLabel);
+    // 밝기·오버레이 슬라이더는 배경 편집 화면에서 제거됨
+    expect(tid('brightness_slider')).toBeNull();
+    expect(tid('overlay_slider')).toBeNull();
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.brightness);
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.overlay);
 
     for (const font of FONT_OPTIONS) {
       expect(tid(`font_${font.id}`), font.id).not.toBeNull();

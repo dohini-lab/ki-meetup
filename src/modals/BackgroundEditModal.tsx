@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 import { BroadcastStage } from '../components/BroadcastStage';
-import { MiniSlider } from '../components/MiniSlider';
 import { ModalSheet } from '../components/ModalSheet';
 import { AppButton, Badge, MutedText, SectionCard } from '../components/ui';
 import { DEFAULT_FONT_ID, FONT_OPTIONS, getFontSupportWarning } from '../domain/fonts';
@@ -14,7 +13,7 @@ import { colors, radii } from '../theme';
 /**
  * 합방 배경화면 편집
  *  - 기본 B 시안(글자 없는 베이스 + 텍스트 레이어 분리형) / 사용자 갤러리 사진 선택
- *  - 밝기 · 어두운 오버레이 조절 (16:9 실시간 미리보기)
+ *  - 16:9 실시간 미리보기 (밝기·오버레이 슬라이더는 제거됨)
  *  - SIL OFL 1.1 무료 폰트 5종 선택 + 지원 언어 배지 + 미지원 언어 경고
  */
 export function BackgroundEditModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
@@ -76,29 +75,6 @@ export function BackgroundEditModal({ visible, onClose }: { visible: boolean; on
         </View>
         {photoError ? <Text style={styles.errorText}>{photoError}</Text> : null}
         <MutedText>JPG · PNG · HEIC · WebP · 16:9 · 10MB</MutedText>
-      </SectionCard>
-
-      <SectionCard>
-        <MiniSlider
-          label={t('brightness')}
-          value={bg.brightness}
-          min={0.5}
-          max={1.3}
-          step={0.05}
-          valueLabel={`${Math.round(bg.brightness * 100)}%`}
-          onChange={(v) => setBackground({ brightness: v })}
-          testID="brightness_slider"
-        />
-        <MiniSlider
-          label={t('overlay')}
-          value={bg.overlay}
-          min={0}
-          max={0.7}
-          step={0.05}
-          valueLabel={`${Math.round(bg.overlay * 100)}%`}
-          onChange={(v) => setBackground({ overlay: v })}
-          testID="overlay_slider"
-        />
       </SectionCard>
 
       <SectionCard>
