@@ -14,6 +14,7 @@ import {
   type GestureResponderEvent,
   type ScrollViewInstance,
   type ViewInstance,
+  type ViewStyle,
 } from 'react-native';
 
 import { BroadcastStage } from '../components/BroadcastStage';
@@ -88,6 +89,29 @@ export const PULL_REFRESH_MIN_DY = 70;
 export const PULL_REFRESH_DIRECTION_RATIO = 1.5;
 /** `↻ 새로고침…` 인디케이터를 보여 준 뒤 페이지를 새로고침하기까지의 시간(ms) */
 export const PULL_REFRESH_DELAY_MS = 450;
+/** 당겨서 새로고침 시 화면이 손가락을 따라 내려오는 최대 거리(px) */
+export const PULL_MAX_OFFSET = 56;
+/** 당김 거리 감쇠 계수 — 손가락 이동량의 0.45배만큼 화면이 내려온다 */
+export const PULL_DAMPING = 0.45;
+
+/** 아래로 당긴 거리(dy, px) → 화면 세로 오프셋(px). 아래쪽(dy > 0)만, 최대 56px(0.45 감쇠) */
+export function pullOffsetFor(dy: number): number {
+  if (!Number.isFinite(dy) || dy <= 0) return 0;
+  return Math.min(PULL_MAX_OFFSET, Math.round(dy * PULL_DAMPING * 100) / 100);
+}
+
+/**
+ * 웹(iOS 사파리 포함) 전용: 당김을 놓으면 제자리로 부드럽게 돌아오게 하는 CSS 전환.
+ * react-native-web이 style 객체를 CSS로 변환하므로 ViewStyle 타입을 우회해 넘긴다.
+ */
+const PULL_RETURN_TRANSITION = {
+  transitionProperty: 'transform',
+  transitionDuration: '200ms',
+  transitionTimingFunction: 'ease-out',
+} as unknown as ViewStyle;
+
+/** 앱바 브랜드 `Ki-Meetup` — 390px iPhone 폭에서도 절대 두 줄로 꺾이지 않게 한 줄 고정 */
+export const APP_BRAND_NAME = 'Ki-Meetup';
 
 /** 카톡식 상단 새 채팅 배너가 자동으로 닫히기까지의 시간(ms) */
 export const NEW_CHAT_BANNER_MS = 3500;
@@ -103,6 +127,9 @@ interface ChatBannerState {
   name: string;
   preview: string;
 }
+
+/** 채팅 목록을 세로로 드래그(스크롤)하면 자판을 내릴 최소 이동 거리(px) */
+export const CHAT_DRAG_DISMISS_PX = 10;
 
 /**
  * 채팅 말풍선 영역을 터치(탭)해 자판을 내릴 때 제외할 인터랙티브 요소 선택자
@@ -180,7 +207,7 @@ export async function refreshRoomLight(
 }
 
 /** 좁은 폭(<380px)에서는 헤더 버튼을 컴팩트하게 줄여 브랜드·LIVE·↻ 버튼과 겹치지 않게 한다 */
-export const COMPACT_HEADER_BREAKPOINT = 380;
+export const COMPACT_HEADER_BREAKPOINT = 430;
 
 /** 새로고침 완료 피드백(✓ 아이콘 + `새로고침 완료` 토스트)을 보여 주는 시간(ms) */
 export const REFRESH_DONE_FEEDBACK_MS = 1000;
@@ -291,7 +318,9 @@ function LiveConnectingScreen() {
       <View style={styles.appBar}>
         <View style={[styles.appBarInner, compactHeader && styles.appBarInnerCompact]}>
           <View style={[styles.brandWrap, compactHeader && styles.brandWrapCompact]}>
-            <Text style={styles.brand}>Ki-Meetup</Text>
+            <Text testID="app_brand" style={[styles.brand, compactHeader && styles.brandCompact]} numberOfLines={1}>
+              {APP_BRAND_NAME}
+            </Text>
             <View style={[styles.livePill, compactHeader && styles.livePillCompact]}>
               <View style={styles.liveDot} />
               <Text style={styles.liveText}>{t('live')}</Text>
@@ -336,6 +365,10 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
   const scrollTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   /** 당겨서 새로고침 인디케이터 표시 상태 */
   const [pullRefreshing, setPullRefreshing] = useState(false);
+  /** 홈 탭을 아래로 당기는 동안 화면(Home 컨테이너·인디케이터)을 손가락 따라 내리는 오프셋(px, 최대 56) */
+  const [pullOffset, setPullOffset] = useState(0);
+  /** 현재 손가락으로 당기는 중인지 (당기는 중엔 전환 없이 즉시 따라오고, 놓으면 부드럽게 돌아온다) */
+  const [pullDragging, setPullDragging] = useState(false);
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const pullTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -482,9 +515,12 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     Keyboard.dismiss();
   }, []);
 
-  // 웹(iOS 사파리 포함): react-native-web의 ScrollView는 탭으로 자판을 내리지 않으므로
-  // 채팅 말풍선 목록 DOM 노드에 click 리스너를 붙인다. 스크롤 드래그 중에는 click이 발생하지 않으며,
-  // 말풍선 안 버튼·링크(인터랙티브 요소) 클릭은 건드리지 않는다. (네이티브는 keyboardShouldPersistTaps="handled"가 처리)
+  // 웹(iOS 사파리 포함): react-native-web의 ScrollView는 탭으로 자판을 내리지 않고,
+  // keyboardDismissMode="on-drag"도 프로그램이 일으킨 스크롤(scrollToEnd)에까지 반응해 전송 직후 자판을 내려 버린다.
+  // 그래서 웹에서는 채팅 말풍선 목록 DOM 노드에 리스너를 직접 붙여
+  //  · 인터랙티브 요소가 아닌 곳을 탭(click) → 자판 내림
+  //  · 세로 터치 드래그(touchmove) → 자판 내림
+  // 을 판정한다. (네이티브는 ScrollView의 on-drag·keyboardShouldPersistTaps="handled"가 처리)
   useEffect(() => {
     if (Platform.OS !== 'web' || tab !== 'chat') return;
     const node = chatScrollRef.current as unknown as HTMLElement | null;
@@ -493,8 +529,42 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       if (isChatInteractiveTarget(event.target)) return;
       dismissChatKeyboard();
     };
+    let dragStart: { x: number; y: number } | null = null;
+    let dragDismissed = false;
+    const touchPoint = (event: TouchEvent): { x: number; y: number } | null => {
+      const list = event.touches && event.touches.length > 0 ? event.touches : event.changedTouches;
+      const touch = list && list.length > 0 ? list[0] : null;
+      return touch ? { x: touch.clientX ?? 0, y: touch.clientY ?? 0 } : null;
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      dragStart = touchPoint(event);
+      dragDismissed = false;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (!dragStart || dragDismissed) return;
+      const point = touchPoint(event);
+      if (!point) return;
+      if (Math.abs(point.y - dragStart.y) > CHAT_DRAG_DISMISS_PX) {
+        dragDismissed = true;
+        dismissChatKeyboard();
+      }
+    };
+    const onTouchEnd = () => {
+      dragStart = null;
+      dragDismissed = false;
+    };
     node.addEventListener('click', onClick);
-    return () => node.removeEventListener('click', onClick);
+    node.addEventListener('touchstart', onTouchStart, { passive: true });
+    node.addEventListener('touchmove', onTouchMove, { passive: true });
+    node.addEventListener('touchend', onTouchEnd, { passive: true });
+    node.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      node.removeEventListener('click', onClick);
+      node.removeEventListener('touchstart', onTouchStart);
+      node.removeEventListener('touchmove', onTouchMove);
+      node.removeEventListener('touchend', onTouchEnd);
+      node.removeEventListener('touchcancel', onTouchEnd);
+    };
   }, [tab, dismissChatKeyboard]);
 
   const [inviteVisible, setInviteVisible] = useState(false);
@@ -600,6 +670,8 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
 
     let start: { x: number; y: number } | null = null;
     let startScrollY = 0;
+    /** 이번 터치가 홈 맨 위에서의 아래쪽 "당겨서 새로고침" 드래그인지 */
+    let pulling = false;
     const pointFrom = (event: TouchEvent, preferChanged: boolean): { x: number; y: number } | null => {
       const lists = preferChanged
         ? [event.changedTouches, event.touches]
@@ -638,6 +710,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       );
     };
     const onTouchStart = (event: TouchEvent) => {
+      pulling = false;
       if (ignoreSwipeRef.current || isHorizontalRegionTarget(event.target)) {
         ignoreSwipeRef.current = false;
         start = null;
@@ -646,10 +719,35 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       start = pointFrom(event, false);
       startScrollY = scrollTopFor(event.target);
     };
+    const resetPull = () => {
+      if (!pulling) return;
+      pulling = false;
+      setPullDragging(false);
+      setPullOffset(0);
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (!start || ignoreSwipeRef.current) return;
+      if (tabRef.current !== 'home' || startScrollY > 0) return;
+      const point = pointFrom(event, false);
+      if (!point) return;
+      const dx = point.x - start.x;
+      const dy = point.y - start.y;
+      // 좌우 탭 스와이프(dx 우세)가 아닌 아래쪽 세로 당김일 때만 화면을 손가락 따라 내린다
+      if (dy > 0 && dy > Math.abs(dx) * PULL_REFRESH_DIRECTION_RATIO) {
+        pulling = true;
+        setPullDragging(true);
+        setPullOffset(pullOffsetFor(dy));
+      } else if (pulling && dy <= 0) {
+        // 다시 위로 밀면 오프셋을 0으로 되돌린다
+        setPullOffset(0);
+      }
+    };
     const onTouchEnd = (event: TouchEvent) => {
       const from = start;
       const fromTop = startScrollY;
       start = null;
+      // 손을 놓으면 화면이 제자리로 부드럽게 돌아온다 (전환은 PULL_RETURN_TRANSITION)
+      resetPull();
       if (ignoreSwipeRef.current) {
         ignoreSwipeRef.current = false;
         return;
@@ -670,13 +768,16 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     const onTouchCancel = () => {
       start = null;
       ignoreSwipeRef.current = false;
+      resetPull();
     };
 
     node.addEventListener('touchstart', onTouchStart, { passive: true });
+    node.addEventListener('touchmove', onTouchMove, { passive: true });
     node.addEventListener('touchend', onTouchEnd, { passive: true });
     node.addEventListener('touchcancel', onTouchCancel, { passive: true });
     return () => {
       node.removeEventListener('touchstart', onTouchStart);
+      node.removeEventListener('touchmove', onTouchMove);
       node.removeEventListener('touchend', onTouchEnd);
       node.removeEventListener('touchcancel', onTouchCancel);
     };
@@ -718,7 +819,9 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
       <View style={styles.appBar}>
         <View style={[styles.appBarInner, compactHeader && styles.appBarInnerCompact]}>
           <View style={[styles.brandWrap, compactHeader && styles.brandWrapCompact]}>
-            <Text style={styles.brand}>Ki-Meetup</Text>
+            <Text testID="app_brand" style={[styles.brand, compactHeader && styles.brandCompact]} numberOfLines={1}>
+              {APP_BRAND_NAME}
+            </Text>
             <View
               testID="mode_badge"
               style={[
@@ -855,8 +958,17 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
           </Text>
         </View>
       ) : null}
-      {pullRefreshing ? (
-        <View style={styles.pullRefreshOverlay} pointerEvents="none" testID="pull_refresh_indicator">
+      {pullRefreshing || pullOffset > 0 ? (
+        <View
+          style={[
+            styles.pullRefreshOverlay,
+            pullDragging ? null : PULL_RETURN_TRANSITION,
+            // 당기는 동안엔 스피너 알약이 화면과 함께 손가락을 따라 내려오고, 놓으면 맨 위로 돌아온다
+            { transform: [{ translateY: pullRefreshing ? 0 : pullOffset }] },
+          ]}
+          pointerEvents="none"
+          testID="pull_refresh_indicator"
+        >
           <View style={styles.pullRefreshPill}>
             <ActivityIndicator size="small" color={colors.white} testID="pull_refresh_spinner" />
             <Text style={styles.pullRefreshText}>{t('pullToRefresh')}</Text>
@@ -867,7 +979,12 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
         /* ───────────── 탭 1 : 홈 (방송 스테이지 · 타이머 · 방 제목 · 번역 · 참여자) ───────────── */
         <ScrollView
           testID="home_tab"
-          style={{ flex: 1 }}
+          style={[
+            styles.homeTab,
+            pullDragging ? null : PULL_RETURN_TRANSITION,
+            // 당겨서 새로고침: 손가락을 따라 화면(Home 내용)이 실제로 아래로 내려온다(최대 56px, 0.45 감쇠)
+            { transform: [{ translateY: pullOffset }] },
+          ]}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
@@ -1107,7 +1224,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
             testID="chat_message_list"
             style={styles.chatScroll}
             contentContainerStyle={styles.chatScrollContent}
-            keyboardDismissMode="on-drag"
+            keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
             keyboardShouldPersistTaps="handled"
             onContentSizeChange={() => chatScrollRef.current?.scrollToEnd({ animated: true })}
           >
@@ -1260,6 +1377,11 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: colors.deepTeal,
     letterSpacing: 0.3,
+    // 390px iPhone에서도 `Ki-Meetup`이 절대 두 줄로 꺾이지 않게 한다
+    flexShrink: 0,
+  },
+  brandCompact: {
+    fontSize: 16,
   },
   livePill: {
     flexDirection: 'row',
@@ -1459,6 +1581,11 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 12,
     paddingBottom: 40,
+  },
+  homeTab: {
+    flex: 1,
+    width: '100%',
+    minWidth: 0,
   },
   column: {
     width: '100%',

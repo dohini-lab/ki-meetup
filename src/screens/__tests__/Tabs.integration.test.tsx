@@ -35,9 +35,13 @@ import { I18nProvider } from '../../i18n';
 import type { Locale } from '../../domain/types';
 import { initRoomState, RoomProvider, type RoomState } from '../../state/RoomContext';
 import {
+  APP_BRAND_NAME,
   MainScreen,
+  PULL_DAMPING,
+  PULL_MAX_OFFSET,
   PULL_REFRESH_DIRECTION_RATIO,
   PULL_REFRESH_MIN_DY,
+  pullOffsetFor,
   refreshRoomLight,
   resolvePullToRefresh,
   resolveSwipeTab,
@@ -595,6 +599,77 @@ describe('당겨서 새로고침 (Pull-to-Refresh, 홈 맨 위에서 아래로 �
     await settle();
     expect(selectedTab()).toBe('tab_chat');
     expect(tid('pull_refresh_indicator')).toBeNull();
+  });
+
+  it('pullOffsetFor: 아래로 당긴 거리 × 0.45 감쇠, 최대 56px, 위로/0/비정상 값은 0', () => {
+    expect(PULL_MAX_OFFSET).toBe(56);
+    expect(PULL_DAMPING).toBe(0.45);
+    expect(pullOffsetFor(0)).toBe(0);
+    expect(pullOffsetFor(-30)).toBe(0);
+    expect(pullOffsetFor(Number.NaN)).toBe(0);
+    expect(pullOffsetFor(40)).toBe(18);
+    expect(pullOffsetFor(100)).toBe(45);
+    // 56px 상한 (dy 124.44 이상)
+    expect(pullOffsetFor(125)).toBe(56);
+    expect(pullOffsetFor(400)).toBe(56);
+  });
+
+  it('홈을 아래로 끌면 화면(Home 컨테이너)과 스피너가 함께 내려오고, 놓으면 제자리로 돌아오며 새로고침이 된다', async () => {
+    mount(freshState());
+    await settle();
+    const homeTab = mustTid('home_tab');
+    // 당기기 전: 인디케이터 없음, transform 없음
+    expect(tid('pull_refresh_indicator')).toBeNull();
+    expect(window.getComputedStyle(homeTab).transform).not.toContain('translateY(36px)');
+
+    const touch = (type: string, clientY: number) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      const points = type === 'touchend' ? [] : [{ identifier: 1, clientX: 200, clientY }];
+      Object.defineProperty(ev, 'touches', { value: points });
+      Object.defineProperty(ev, 'changedTouches', { value: [{ identifier: 1, clientX: 200, clientY }] });
+      return ev;
+    };
+    // touchstart → touchmove (dy = 80px → 오프셋 36px): 손가락을 따라 내려오는 중
+    act(() => {
+      homeTab.dispatchEvent(touch('touchstart', 120));
+      homeTab.dispatchEvent(touch('touchmove', 200));
+    });
+    await settle();
+    // 당기는 중에도 스피너 인디케이터가 함께 표시되고, 화면과 같은 오프셋(36px)만큼 같이 내려온다
+    expect(tid('pull_refresh_indicator')).not.toBeNull();
+    expect(tid('pull_refresh_spinner')).not.toBeNull();
+    expect(window.getComputedStyle(homeTab).transform).toContain('translateY(36px)');
+    expect(window.getComputedStyle(mustTid('pull_refresh_indicator')).transform).toContain('translateY(36px)');
+    // 놓으면 부드럽게 돌아오는 CSS 전환(transform 200ms)이 적용된다 (당기는 중엔 전환 없음)
+    expect(window.getComputedStyle(homeTab).transitionDuration).not.toBe('200ms');
+
+    // 손을 놓으면(touchend, dy 80 > 70) 새로고침이 시작되고 화면은 제자리 오프셋(0)으로 돌아간다
+    act(() => {
+      homeTab.dispatchEvent(touch('touchend', 200));
+    });
+    await settle();
+    expect(selectedTab()).toBe('tab_home');
+    expect(tid('pull_refresh_indicator')).not.toBeNull();
+    expect(window.getComputedStyle(homeTab).transform).not.toContain('translateY(36px)');
+    expect(window.getComputedStyle(homeTab).transitionDuration).toBe('200ms');
+    expect(window.getComputedStyle(mustTid('pull_refresh_indicator')).transform).not.toContain('translateY(36px)');
+
+    // 타이머(450ms)가 새로고침을 실행하기 전에 언마운트해 정리한다
+    act(() => root!.unmount());
+    root = null;
+  });
+
+  it('앱바 브랜드는 numberOfLines=1(한 줄 고정)이라 390px에서도 두 줄로 꺾이지 않는다', async () => {
+    mount(freshState());
+    await settle();
+    const brand = mustTid('app_brand');
+    expect(brand.textContent).toBe(APP_BRAND_NAME);
+    expect(APP_BRAND_NAME).toBe('Ki-Meetup');
+    // numberOfLines=1 → nowrap 한 줄 스타일이 적용된다
+    const style = window.getComputedStyle(brand);
+    const classText = brand.className;
+    expect(style.whiteSpace === 'nowrap' || (brand.getAttribute('style') ?? '').includes('nowrap')).toBe(true);
+    expect(classText.length).toBeGreaterThan(0);
   });
 });
 

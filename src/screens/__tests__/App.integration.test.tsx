@@ -1354,6 +1354,55 @@ describe('DOM 통합 10 — 전송 뒤에도 입력창 포커스가 유지되고
     blurSpy.mockRestore();
     dismissSpy.mockRestore();
   });
+
+  it('새 메시지 자동 스크롤(scroll)로는 자판이 내려가지 않고, 채팅 목록을 세로로 드래그하면 자판이 내려간다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+
+    const input = mustTid<HTMLTextAreaElement>('composer_input');
+    const list = mustTid('chat_message_list');
+    const blurSpy = vi.spyOn(input, 'blur');
+    const dismissSpy = vi.spyOn(Keyboard, 'dismiss');
+
+    clickTid('composer_mention_button');
+    await settle();
+    typeInto(input, '스크롤 확인');
+    clickTid('composer_send');
+    await settle();
+    expect(document.activeElement).toBe(input);
+
+    // 새 메시지 추가 뒤 자동 스크롤(scrollToEnd)로 scroll 이벤트가 나도 자판이 내려가지 않는다
+    // (웹에서는 react-native-web의 keyboardDismissMode="on-drag"가 프로그램 스크롤에도 반응해 blur시키므로 쓰지 않는다)
+    act(() => {
+      list.dispatchEvent(new Event('scroll'));
+    });
+    await settle();
+    expect(blurSpy).not.toHaveBeenCalled();
+    expect(dismissSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+
+    // 채팅 목록을 세로로 끌어내리는 터치 드래그(touchmove > 10px) → 자판 내림
+    const makeTouch = (type: string, clientY: number) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      const points = type === 'touchend' ? [] : [{ identifier: 1, clientX: 120, clientY }];
+      Object.defineProperty(ev, 'touches', { value: points });
+      Object.defineProperty(ev, 'changedTouches', { value: [{ identifier: 1, clientX: 120, clientY }] });
+      return ev;
+    };
+    act(() => {
+      list.dispatchEvent(makeTouch('touchstart', 300));
+      list.dispatchEvent(makeTouch('touchmove', 285));
+      list.dispatchEvent(makeTouch('touchend', 285));
+    });
+    await settle();
+    expect(blurSpy).toHaveBeenCalledTimes(1);
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(input);
+
+    blurSpy.mockRestore();
+    dismissSpy.mockRestore();
+  });
 });
 
 // ---------------------------------------------------------------------------
