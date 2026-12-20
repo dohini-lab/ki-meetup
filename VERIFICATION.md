@@ -192,3 +192,14 @@
 | 라이브 확인 | https://dohini-lab.github.io/ki-meetup/?room=kiwi-live → 새 익명 세션 기본 이름 `참여자 · 참여자`, 요약 `참여자 (사람) · AI 게스트 (0/2)`, 방장 `김키위 · 호스트`. 설정에서 English 전환 시 내 카드 `Guest · Guest`, 요약 `Participants (Human) · AI Guests (0/2)`, 방장 `김키위 · Host`, DB `room_members.display_name`/`profiles.nickname`도 `Guest`로 갱신 확인. `?demo=1`에서 기본 호스트가 한국어 `호스트 · 호스트` → English `Host · Host`로 즉시 변경 확인 |
 | 스크린샷 | `browser/kimeet-host-english-demo-clean-2026-12-20-2026-12-20-173040.png` |
 | 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결, 초기비용 0원) |
+
+## 라이브 새로고침 데모 멤버 깜빡임 제거 (2026-12-20 17:35–17:40 KST)
+| 항목 | 결과 |
+|---|---|
+| 원인 | `RoomProvider` 초기 상태가 항상 `initRoomState`(데모 상태)로 시작해, `?room=kiwi-live` 새로고침 시 Supabase 스냅샷(`HYDRATE_LIVE`)이 도착하기 전까지 데모 멤버(민지·피클·키래)와 데모 메시지가 잠깐 렌더됐다. |
+| 수정 | `src/domain/mockData.ts` `createLiveLoadingState`(멤버·메시지·결과물 빈 상태) · `src/state/RoomContext.tsx` `initLiveLoadingState`·`isLiveBootRequested`·`FALLBACK_DEMO` — 실제 Supabase 라이브 모드(`configured && !?demo=1 && !test && !initialState`)에서는 빈 멤버/메시지 + `isLoadingLive: true`로 시작하고 `HYDRATE_LIVE` 완료 시 실제 방 표시. `HYDRATE_LIVE`는 `isLoadingLive: false`. 연결 실패/오프라인(`disconnected`·null·catch) 시에만 `FALLBACK_DEMO`로 기존 데모 상태 전환(이미 라이브 방을 불러온 뒤에는 무시). `src/screens/MainScreen.tsx` — `isLoadingLive` 동안 본 화면을 마운트하지 않고 `LiveConnectingScreen`(브랜드 + 스피너 + `실시간 방에 연결 중…`, `testID=live_connecting`)만 표시. i18n ko/en/ja/es `liveConnecting`·`liveConnectingHint` 추가. |
+| 유지 범위 | `?demo=1`, 테스트 런타임(`NODE_ENV=test`), `initialState` 주입(테스트·프리셋), SSR, Supabase 미설정은 기존처럼 데모 상태로 즉시 시작. 오프라인 fallback 시 데모 기능 정상 동작. |
+| 검증 | `npx tsc --noEmit` exit 0 · `npx vitest run` **20파일 181테스트 전부 통과** (신규 `src/screens/__tests__/LiveLoading.integration.test.tsx` 9건 — 부팅 판정 6조건, 초기 라이브 상태에 데모 이름 0건, `HYDRATE_LIVE` 후 로딩 해제, `FALLBACK_DEMO` 전환/이미 하이드레이트된 방 보존, 연결 중 화면에 민지·피클·키래·데모 메시지·세정 타이머 0건, 실제 방 도착 후 표시, fallback 데모 동작, 기존 initialState 데모 즉시 표시) · `CI=1 npx expo export --platform web --max-workers 1` 성공(337 modules, `index-ca544e0cb9a7ec6fd993d856c2325be6.js` 676KB + lazy `index-886dc7f459b9736601e2b54144d9dd61.js` 282KB, `liveConnecting`·`live_connecting` 포함, `SERVICE_ROLE_KEY`/`service_role` 0건) |
+| 배포 | `main` `1dba130` → `6760d8a` · `gh-pages` `9f7473e` → `17eec84` → `5d722d1`(`.nojekyll`·`404.html` 복원) → `66142c5`(`404.html`=index.html 새 번들 해시) · GitHub Pages `built` |
+| 라이브 검증 | `https://dohini-lab.github.io/ki-meetup/?room=kiwi-live` — 동일 출처 페이지에서 새 iframe으로 라이브 방을 처음부터 2ms 폴링 + `MutationObserver`로 샘플링: `Ki-Meetup · LIVE`(폰트 로드) → `실시간 방에 연결 중…`(96ms) → 실제 방(권력자·참여자, 2,798ms) 순서로 전환, 전 구간에서 `민지`·`피클`·`키래` 검출 **0회**. Meetup 탭에도 데모 메시지·결과물 없음. `?demo=1`에서는 기존처럼 데모 멤버 6명(호스트·민지·피클·키래·클링·힉스필드) 즉시 표시 확인. `kiwi-live` 방 데이터(방장 `김키위`·기존 멤버/메시지)는 수정·삭제하지 않음. |
+| 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결, 초기비용 0원) |
