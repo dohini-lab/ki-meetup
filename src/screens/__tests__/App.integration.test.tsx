@@ -450,17 +450,18 @@ describe('DOM 통합 6 — 배경 편집: 폰트 5종·지원 언어 경고·사
     await settle();
     expect(bodyText()).not.toContain(DICTIONARIES.ko.fontMissingWarning.replace('{lang}', '한국어'));
 
-    // 사용자 사진 선택 → 내 사진 모드, 기본 B 시안 복원 → 기본 모드
+    // 사용자 사진 선택 → 내 사진 모드, 기본 배경 복원 → 기본 모드
     imagePickerMock.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file://photo.jpg' }] });
     clickTid('pick_photo');
     await settle();
     expect(imagePickerMock).toHaveBeenCalledTimes(1);
     expect(bodyText()).toContain('🖼 내 사진');
-    expect(bodyText()).not.toContain('🎬 B 시안 기본');
+    expect(bodyText()).not.toContain('🎬 기본 배경');
 
     clickTid('restore_default_bg');
     await settle();
-    expect(bodyText()).toContain('🎬 B 시안 기본');
+    expect(bodyText()).toContain('🎬 기본 배경');
+    expect(bodyText()).toContain('기본 배경으로 복원');
     expect(bodyText()).not.toMatch(/🖼 내 사진(?! 선택)/);
   });
 
