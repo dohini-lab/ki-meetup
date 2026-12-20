@@ -40,6 +40,17 @@ export function BroadcastStage({
   const textScale = getFontSizeScale(settings.fontSize);
   const titleSize = Math.max(13, 42 * scale) * textScale;
   const subtitleSize = Math.max(10, 31 * scale) * textScale;
+  // 글씨 크기가 커져도 제목·자막이 레이어 높이에 잘리지 않도록 레이어 박스도 같은 비율로 키운다 (중심 위치 유지)
+  const layerScale = textScale * 1.1;
+  const layerHeight = TITLE_LAYER_HEIGHT * layerScale;
+  const titleLayerBox = {
+    top: `${TITLE_LAYER_CENTER - layerHeight / 2}%`,
+    height: `${layerHeight}%`,
+  };
+  const subtitleLayerBox = {
+    top: `${SUBTITLE_LAYER_CENTER - layerHeight / 2}%`,
+    height: `${layerHeight}%`,
+  };
 
   // 밝기: 1 미만이면 어둡게, 1 초과면 밝게 (과보정 방지 상한)
   const darken = settings.brightness < 1 ? Math.min(0.6, (1 - settings.brightness) * 0.9) : 0;
@@ -73,7 +84,7 @@ export function BroadcastStage({
       {width > 0 ? (
         <>
           {/* 상단 헤더바 제목 레이어 (y 48–101 / 720 = 6.7%–14%) */}
-          <View pointerEvents="none" style={styles.titleLayer}>
+          <View pointerEvents="none" testID="stage_title_layer" style={[styles.titleLayer, titleLayerBox]}>
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -94,7 +105,7 @@ export function BroadcastStage({
           </View>
 
           {/* 하단 자막 바 레이어 (y 619–672 / 720 = 86%–93.3%) */}
-          <View pointerEvents="none" style={styles.subtitleLayer}>
+          <View pointerEvents="none" testID="stage_subtitle_layer" style={[styles.subtitleLayer, subtitleLayerBox]}>
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -118,6 +129,11 @@ export function BroadcastStage({
   );
 }
 
+// 레이어 기본 세로 위치(%) — 제목은 y 6.7–14.1%, 자막은 y 86–93.4%
+const TITLE_LAYER_HEIGHT = 7.4;
+const TITLE_LAYER_CENTER = 10.4;
+const SUBTITLE_LAYER_CENTER = 89.7;
+
 const styles = StyleSheet.create({
   stage: {
     width: '100%',
@@ -133,8 +149,6 @@ const styles = StyleSheet.create({
   },
   titleLayer: {
     position: 'absolute',
-    top: '6.7%',
-    height: '7.4%',
     left: '4%',
     right: '4%',
     alignItems: 'center',
@@ -142,8 +156,6 @@ const styles = StyleSheet.create({
   },
   subtitleLayer: {
     position: 'absolute',
-    top: '86%',
-    height: '7.4%',
     left: '5%',
     right: '5%',
     alignItems: 'center',
