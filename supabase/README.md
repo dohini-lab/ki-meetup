@@ -15,7 +15,8 @@
 ## 공유 라이브 방 (`join_shared_room`)
 - `rooms.share_code`(unique, `^[a-z0-9-]{2,40}$`)로 방을 구분한다. URL은 `/?room=<code>`, 파라미터가 없으면 기본 `kiwi-live`.
 - `join_shared_room(p_code text, p_nickname text)` (SECURITY DEFINER, authenticated만 실행):
-  1) 프로필(닉네임) upsert 2) 방이 없으면 생성(방장 = 호출자, 트리거가 방장 멤버 자동 등록) 3) 호출자를 human 멤버로 합류(같은 표시 이름이 있으면 `이름 2`처럼 번호를 붙임) 4) `room_id` 반환
+  1) 방을 먼저 조회하고 기존 human 멤버면 저장된 이름을 유지 2) 새 입장은 `p_nickname`이 비어 있거나 앱 기본값이면 **새 방은 `호스트`, 기존 방은 `참여자`**로 정함 3) 프로필(닉네임) upsert 4) 방이 없으면 생성(방장 = 호출자, 트리거가 방장 멤버 자동 등록) 5) 호출자를 human 멤버로 합류(같은 표시 이름이 있으면 `참여자 2`처럼 번호를 붙임) 6) `room_id` 반환
+- 앱의 역할·표시 용어: 방장=**호스트**(`Host`) · 초대된 사람=**참여자**(`Guest`) · 초대된 대화 AI=**AI 게스트**(`AI Guest`). 사용자가 직접 바꾸지 않은 기본 닉네임은 상단 언어 전환 시 현재 언어 값으로 즉시 바뀐다.
 - 클라이언트는 입장 후 `messages`·`room_members`·`rooms`를 `postgres_changes`로 구독한다. Realtime RLS를 위해 구독 전에 `realtime.setAuth(access_token)`를 호출한다.
 - 실시간 동기화로 추가된 컬럼: `rooms.share_code`, `messages.attachments`(jsonb, 기본 `[]`)
 

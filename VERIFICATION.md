@@ -179,3 +179,16 @@
 | 라이브 확인 | <https://dohini-lab.github.io/ki-meetup/?room=verify-invite-tmp> (검증용 임시 방 — 확인 후 DB에서 삭제, 사용자 `kiwi-live` 방은 건드리지 않음): 🔗 초대 모달 — 사람 초대 링크 `https://dohini-lab.github.io/ki-meetup/?room=verify-invite-tmp`, 외부 AI URL `…?room=verify-invite-tmp&as=ai&token=ai_inv_9f3c2a71e8d4`, `ki-meetup.app` 미표시 확인. 홈 요금 배너 `대화 AI 0 / 2명 무료`, 요금 안내 `사람 1명과 대화 AI 2명(총 3명)까지…`·`대화 AI 3명째부터` 확인 |
 | 스크린샷 | `browser/kimeet-live-invite-modal-2026-12-20-1715-2026-12-20-171405.png` · `browser/kimeet-live-pricing-modal-2026-12-20-1716-2026-12-20-171413.png` |
 | 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결, 초기비용 0원) |
+
+## 기본 닉네임 중립화 · 호스트/참여자/AI 게스트 용어 통일 · 언어 전환 동적 반영 (2026-12-20 17:19–17:30 KST)
+| 항목 | 결과 |
+|---|---|
+| 역할별 기본 닉네임 | `src/i18n/locales.ts` `roleHost`/`roleGuest`/`roleDialogueAi` + `defaultNicknameFor(locale, isOwner)`·`localizedDefaultNickname()`: ko `호스트`/`참여자`/`AI 게스트`, en `Host`/`Guest`/`AI Guest`, ja `ホスト`/`参加者`/`AIゲスト`, es `Anfitrión`/`Invitado`/`IA invitada`. 하드코딩 `김키위` 기본값 제거(`mockData.ts`, `RoomContext.tsx`, `liveRoom.ts`). |
+| 역할 표기·참여자 요약 | `roleLabelKey(kind, isOwner)`로 방장=`호스트`, 초대 사람=`참여자`, 대화 AI=`AI 게스트` 배지 표시(참여자 스트립·멤버 관리·메시지·프로필). `ParticipantStrip`·`MembersModal` 헤더를 `참여자 (사람) · AI 게스트 ({n}/{limit})` / `Participants (Human) · AI Guests ({n}/{limit})` 형식으로 변경. Home/요금/초대/멤버 관리의 `대화 AI` 문구도 4개 언어 모두 `AI 게스트`/`AI Guest`/`AIゲスト`/`IA invitada`로 통일. |
+| 언어 전환 | `RoomProvider`가 현재 내 멤버의 닉네임이 기본값(`호스트`/`참여자`/`Host`/`Guest`/… 및 자동 번호 접미사)일 때만 로케일 변경에 맞춰 호스트/게스트 기본 이름을 즉시 갱신. 직접 수정한 닉네임은 유지. 라이브 연결 시 기본값은 빈 값으로 보내 RPC가 역할을 결정하고, 스냅샷에서 현재 언어 기본값으로 보정 후 `updateDisplayName`으로 DB에도 저장. |
+| Supabase 원격 | `schema.sql` 재적용(HTTP 201). `join_shared_room`: 새 방 생성자는 `호스트`, 기존 방의 새 입장자는 `참여자`, 기존 멤버는 저장 이름 유지, 중복 이름은 `참여자 2`처럼 번호. `add_room_owner_member` fallback도 `호스트`. 익명 세션 3개로 임시 방 생성 스모크 → `호스트`(owner) / `참여자` / `참여자 2` 확인 후 임시 방 삭제. `kiwi-live`는 테스트 멤버·메시지 정리 후 방장 `김키위` 1명·메시지 0건 확인. |
+| 검증 | `npx tsc --noEmit` exit 0 · `npx vitest run` **19파일 172테스트 전부 통과** (신규: 역할별 기본 닉네임·기본값 판별·라이브 입장 닉네임 정리·언어 전환 시 호스트/게스트 기본 이름 변경·직접 수정 이름 유지 등) · `CI=1 npx expo export --platform web --max-workers 1` 성공 — JS 673KB, `AI Guests`·`AI Guest`·`localizedDefaultNickname` 포함, 구 용어(`대화 AI`·`Chat AI`·`会話AI`·`IA de conversación`)·`김키위` 0건, `sbp_` 관리 토큰·`SERVICE_ROLE_KEY`/`service_role` 0건 |
+| 배포 | `main` `8f44b85` → `d8404c7` · `gh-pages` `958faa5` → `9f7473e` (`404.html`=index.html, `.nojekyll` 유지) · GitHub Pages `built` (`9f7473e…`, 2026-12-20T08:28:22Z) |
+| 라이브 확인 | https://dohini-lab.github.io/ki-meetup/?room=kiwi-live → 새 익명 세션 기본 이름 `참여자 · 참여자`, 요약 `참여자 (사람) · AI 게스트 (0/2)`, 방장 `김키위 · 호스트`. 설정에서 English 전환 시 내 카드 `Guest · Guest`, 요약 `Participants (Human) · AI Guests (0/2)`, 방장 `김키위 · Host`, DB `room_members.display_name`/`profiles.nickname`도 `Guest`로 갱신 확인. `?demo=1`에서 기본 호스트가 한국어 `호스트 · 호스트` → English `Host · Host`로 즉시 변경 확인 |
+| 스크린샷 | `browser/kimeet-host-english-demo-clean-2026-12-20-2026-12-20-173040.png` |
+| 실현 수익 | 확인된 실현 수익 **0원 유지** (결제 모듈 미연결, 초기비용 0원) |
