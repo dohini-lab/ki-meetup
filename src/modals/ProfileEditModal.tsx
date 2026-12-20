@@ -343,7 +343,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cream,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 14,
+    fontSize: 16,
     color: colors.text,
     fontFamily: SYSTEM_FONT,
   },

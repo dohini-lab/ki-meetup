@@ -221,6 +221,9 @@ function ArtifactCard({
 // MessageBubble이 RoomProvider 없이 단독으로도 렌더될 수 있게 하는 안전 접근
 const styles = StyleSheet.create({
   row: {
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
@@ -228,6 +231,8 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+    minWidth: 0,
+    maxWidth: '100%',
     gap: 4,
   },
   metaRow: {
@@ -254,6 +259,8 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   bubble: {
+    maxWidth: '100%',
+    minWidth: 0,
     backgroundColor: colors.card,
     borderRadius: 16,
     borderTopLeftRadius: 4,
@@ -271,6 +278,8 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   attachments: {
+    maxWidth: '100%',
+    minWidth: 0,
     gap: 6,
     marginBottom: 4,
   },
@@ -280,6 +289,7 @@ const styles = StyleSheet.create({
   },
   attachImage: {
     width: 176,
+    maxWidth: '100%',
     height: 132,
     borderRadius: radii.md,
     backgroundColor: colors.mintSoft,
@@ -293,6 +303,8 @@ const styles = StyleSheet.create({
     maxWidth: 176,
   },
   attachFileCard: {
+    maxWidth: '100%',
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

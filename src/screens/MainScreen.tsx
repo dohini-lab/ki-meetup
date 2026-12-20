@@ -10,6 +10,7 @@ import {
   View,
   type GestureResponderEvent,
   type ScrollViewInstance,
+  type ViewInstance,
 } from 'react-native';
 
 import { BroadcastStage } from '../components/BroadcastStage';
@@ -38,10 +39,10 @@ import { colors, radii, SYSTEM_FONT } from '../theme';
 /** 메인 화면 탭: 1번 홈(배경·타이머·참여자) / 2번 채팅(IT 결과물 창 + 독립 채팅창) */
 export type MainTab = 'home' | 'chat';
 
-/** 탭 스와이프 최소 수평 이동(px) — 이보다 작으면 탭을 넘기지 않는다 */
-export const SWIPE_MIN_DX = 56;
-/** 탭 스와이프 방향 판정 비율 — |dx| > |dy| * 1.6 일 때만 뚜렷한 수평 이동으로 본다 */
-export const SWIPE_DIRECTION_RATIO = 1.6;
+/** 탭 스와이프 최소 수평 이동(px) — 이보다 작으면 탭을 넘기지 않는다 (iOS 사파리 손가락 스와이프에 맞춘 민감도) */
+export const SWIPE_MIN_DX = 40;
+/** 탭 스와이프 방향 판정 비율 — |dx| > |dy| * 1.2 일 때만 뚜렷한 수평 이동으로 본다 */
+export const SWIPE_DIRECTION_RATIO = 1.2;
 
 type TouchLike = { pageX?: number; pageY?: number; clientX?: number; clientY?: number };
 
@@ -85,32 +86,55 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
   const now = useNow(30000);
   const composerRef = useRef<ComposerHandle>(null);
   const chatScrollRef = useRef<ScrollViewInstance>(null);
-
-  // 새 메시지가 추가되면(전송 직후 자판이 내려가는 동안 포함) 최신 말풍선이 맨 아래로 보이게 스크롤
-  const messageCount = messages.length;
-  useEffect(() => {
-    const scrollToEnd = () => {
-      const node = chatScrollRef.current;
-      if (!node || typeof node.scrollToEnd !== 'function') return;
-      try {
-        node.scrollToEnd({ animated: true });
-      } catch {
-        // 테스트·비스크롤 환경에서는 무시
-      }
-    };
-    scrollToEnd();
-    const afterDismiss = setTimeout(scrollToEnd, 120);
-    const afterKeyboard = setTimeout(scrollToEnd, 340); // iOS 키보드 내려가는 애니메이션 뒤 한 번 더
-    return () => {
-      clearTimeout(afterDismiss);
-      clearTimeout(afterKeyboard);
-    };
-  }, [messageCount]);
-
   const [tab, setTab] = useState<MainTab>(initialTab);
   const [artifactCollapsed, setArtifactCollapsed] = useState(false);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const ignoreSwipeRef = useRef(false);
+  /** 웹(iOS 사파리 포함)에서는 tab_content DOM 노드에 직접 터치 리스너를 붙인다 */
+  const tabContentRef = useRef<ViewInstance>(null);
+  const scrollTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const scrollChatToEnd = useCallback(() => {
+    const node = chatScrollRef.current;
+    if (!node || typeof node.scrollToEnd !== 'function') return;
+    try {
+      node.scrollToEnd({ animated: true });
+    } catch {
+      // 테스트·비스크롤 환경에서는 무시
+    }
+  }, []);
+
+  /** 자판이 열리거나 닫히는 애니메이션 동안 여러 번 맨 아래로 스크롤 */
+  const scheduleScrollToEnd = useCallback(() => {
+    scrollChatToEnd();
+    scrollTimersRef.current.forEach((id) => clearTimeout(id));
+    scrollTimersRef.current = [
+      setTimeout(scrollChatToEnd, 120),
+      setTimeout(scrollChatToEnd, 340),
+    ];
+    // 한시적 타이머 — 언마운트 정리는 아래 effect에서 한 번에 처리
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollChatToEnd]);
+
+  // 새 메시지가 추가되면(전송 직후 자판이 내려가는 동안 포함) 최신 말풍선이 맨 아래로 보이게 스크롤
+  const messageCount = messages.length;
+  useEffect(() => {
+    scheduleScrollToEnd();
+  }, [messageCount, scheduleScrollToEnd]);
+
+  useEffect(() => {
+    return () => {
+      scrollTimersRef.current.forEach((id) => clearTimeout(id));
+      scrollTimersRef.current = [];
+    };
+  }, []);
+
+  /** 입력창 포커스(자판 열림): 상단 IT 결과물 창을 접어 채팅 말풍선 영역을 확보하고 맨 아래로 스크롤 */
+  const handleComposerFocus = useCallback(() => {
+    setArtifactCollapsed(true);
+    scheduleScrollToEnd();
+  }, [scheduleScrollToEnd]);
+
   const [inviteVisible, setInviteVisible] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(room.title);
@@ -174,6 +198,71 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
   const handleTouchCancel = useCallback(() => {
     swipeStartRef.current = null;
     ignoreSwipeRef.current = false;
+  }, []);
+
+  // 웹(iOS 사파리 포함): react-native-web의 ScrollView가 RN 터치 핸들러를 가로채므로
+  // tab_content DOM 노드에 직접 passive touch 리스너를 붙여 스와이프를 판정한다.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = tabContentRef.current as unknown as HTMLElement | null;
+    if (!node || typeof node.addEventListener !== 'function') return;
+
+    let start: { x: number; y: number } | null = null;
+    const pointFrom = (event: TouchEvent, preferChanged: boolean): { x: number; y: number } | null => {
+      const lists = preferChanged
+        ? [event.changedTouches, event.touches]
+        : [event.touches, event.changedTouches];
+      let touch: Touch | null | undefined;
+      for (const list of lists) {
+        if (list && list.length > 0) {
+          touch = list[0];
+          break;
+        }
+      }
+      if (!touch) return null;
+      const x = touch.clientX ?? touch.pageX ?? 0;
+      const y = touch.clientY ?? touch.pageY ?? 0;
+      return { x, y };
+    };
+    const isHorizontalRegionTarget = (target: EventTarget | null): boolean => {
+      const el = target as Element | null;
+      if (!el || typeof el.closest !== 'function') return false;
+      return Boolean(el.closest('[data-testid="chat_composer_dock"], [data-testid="participant_strip_region"]'));
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      if (ignoreSwipeRef.current || isHorizontalRegionTarget(event.target)) {
+        ignoreSwipeRef.current = false;
+        start = null;
+        return;
+      }
+      start = pointFrom(event, false);
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      const from = start;
+      start = null;
+      if (ignoreSwipeRef.current) {
+        ignoreSwipeRef.current = false;
+        return;
+      }
+      if (!from) return;
+      const end = pointFrom(event, true);
+      if (!end) return;
+      const next = resolveSwipeTab(from, end);
+      if (next) setTab(next);
+    };
+    const onTouchCancel = () => {
+      start = null;
+      ignoreSwipeRef.current = false;
+    };
+
+    node.addEventListener('touchstart', onTouchStart, { passive: true });
+    node.addEventListener('touchend', onTouchEnd, { passive: true });
+    node.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    return () => {
+      node.removeEventListener('touchstart', onTouchStart);
+      node.removeEventListener('touchend', onTouchEnd);
+      node.removeEventListener('touchcancel', onTouchCancel);
+    };
   }, []);
 
   const openSandbox = useCallback((artifactId: string) => {
@@ -295,11 +384,12 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
       </View>
 
       <View
+        ref={tabContentRef}
         style={styles.tabContent}
         testID="tab_content"
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchCancel}
+        onTouchStart={Platform.OS === 'web' ? undefined : handleTouchStart}
+        onTouchEnd={Platform.OS === 'web' ? undefined : handleTouchEnd}
+        onTouchCancel={Platform.OS === 'web' ? undefined : handleTouchCancel}
       >
       {tab === 'home' ? (
         /* ───────────── 탭 1 : 홈 (방송 스테이지 · 타이머 · 방 제목 · 번역 · 참여자) ───────────── */
@@ -421,7 +511,7 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
             </View>
 
             {/* 참여자 (사람 + AI 프로필 구분) — 가로 스크롤 영역은 탭 스와이프에서 제외 */}
-            <View onTouchStart={markHorizontalRegion}>
+            <View testID="participant_strip_region" onTouchStart={markHorizontalRegion}>
               <ParticipantStrip
                 onPressMe={() => setProfileVisible(true)}
                 onManage={() => setMembersVisible(true)}
@@ -557,7 +647,11 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
           {/* 독립 채팅창: 하단 입력창 고정 */}
           <View style={styles.composerDock} testID="chat_composer_dock" onTouchStart={markHorizontalRegion}>
             <View style={styles.column}>
-              <Composer ref={composerRef} onViewPlans={() => setPricingVisible(true)} />
+              <Composer
+                ref={composerRef}
+                onViewPlans={() => setPricingVisible(true)}
+                onFocusInput={handleComposerFocus}
+              />
             </View>
           </View>
         </View>
@@ -607,6 +701,10 @@ export function MainScreen({ initialTab = 'home' }: { initialTab?: MainTab } = {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
     backgroundColor: colors.cream,
   },
   appBar: {
@@ -727,6 +825,7 @@ const styles = StyleSheet.create({
   column: {
     width: '100%',
     maxWidth: 600,
+    minWidth: 0,
     alignSelf: 'center',
     gap: 11,
   },
@@ -775,6 +874,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   titleInput: {
+    minWidth: 0,
+    maxWidth: '100%',
     flex: 1,
     borderRadius: radii.md,
     borderWidth: 1,
@@ -782,7 +883,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cream,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.text,
     fontFamily: SYSTEM_FONT,
@@ -874,11 +975,23 @@ const styles = StyleSheet.create({
   },
   tabContent: {
     flex: 1,
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
   },
   chatTab: {
     flex: 1,
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
   },
   artifactDock: {
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
     backgroundColor: colors.card,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -886,6 +999,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   artifactWindow: {
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
     backgroundColor: colors.purpleSoft,
     borderRadius: radii.lg,
     borderWidth: 1,
@@ -899,6 +1016,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    minWidth: 0,
+    maxWidth: '100%',
   },
   artifactWinHeadLeft: {
     flexDirection: 'row',
@@ -974,6 +1093,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   composerDock: {
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
     backgroundColor: colors.card,
     borderTopWidth: 1,
     borderTopColor: colors.border,

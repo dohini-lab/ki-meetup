@@ -235,6 +235,8 @@ export const ko = {
   replyLengthLabel: '답변 길이',
   replyLengthConcise: '절약형',
   replyLengthNormal: '일반형',
+  replyLengthConciseShort: '절약',
+  replyLengthNormalShort: '일반',
   replyLengthConciseHint:
     '절약형은 한 줄로 핵심만 짧게 대답해 토큰을 약 20~35% 아낄 수 있습니다.',
   replyLengthNormalHint: '보통 길이',
@@ -470,6 +472,8 @@ export const en: Record<TranslationKey, string> = {
   replyLengthLabel: 'Answer length',
   replyLengthConcise: 'Concise',
   replyLengthNormal: 'Normal',
+  replyLengthConciseShort: 'Short',
+  replyLengthNormalShort: 'Normal',
   replyLengthConciseHint:
     'Concise answers with just the key point in one short line, so you can save about 20~35% of tokens.',
   replyLengthNormalHint: 'Regular length',
@@ -700,6 +704,8 @@ export const ja: Record<TranslationKey, string> = {
   replyLengthLabel: '回答の長さ',
   replyLengthConcise: '節約型',
   replyLengthNormal: '通常型',
+  replyLengthConciseShort: '節約',
+  replyLengthNormalShort: '通常',
   replyLengthConciseHint:
     '節約型は一行で核心だけを短く答えて、トークンを約20~35%節約できます。',
   replyLengthNormalHint: '通常の長さ',
@@ -936,6 +942,8 @@ export const es: Record<TranslationKey, string> = {
   replyLengthLabel: 'Longitud de respuesta',
   replyLengthConcise: 'Breve',
   replyLengthNormal: 'Normal',
+  replyLengthConciseShort: 'Breve',
+  replyLengthNormalShort: 'Normal',
   replyLengthConciseHint:
     'Breve responde en una sola línea corta solo con lo esencial y ahorra aproximadamente un 20~35 % de los tokens.',
   replyLengthNormalHint: 'Longitud normal',

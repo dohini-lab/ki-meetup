@@ -22,7 +22,6 @@ import {
   resolveResponders,
 } from '../domain/mentions';
 import { getToolAiCreditCost } from '../domain/pricing';
-import { REPLY_LENGTHS } from '../domain/replyLength';
 import type { EmotionId, MessageAttachment } from '../domain/types';
 import { useI18n } from '../i18n';
 import { pickFileFromDevice } from '../lib/attachFile';
@@ -44,12 +43,12 @@ export interface ComposerHandle {
  *  - 감정 버튼을 누르면 바로 위에 6종 감정 줄이 열려 고를 수 있다
  *  - 사진(expo-image-picker) · 파일(<input type="file">)은 입력칸 안 첨부 칩으로 미리 보이고 전송 시 말풍선에 붙는다
  */
-export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(function Composer(
-  { onViewPlans },
-  ref,
-) {
+export const Composer = forwardRef<
+  ComposerHandle,
+  { onViewPlans: () => void; onFocusInput?: () => void }
+>(function Composer({ onViewPlans, onFocusInput }, ref) {
   const { t, locale } = useI18n();
-  const { members, me, room, trial, sendMessage, setEmotion, setReplyLength } = useRoom();
+  const { members, me, room, trial, sendMessage, setEmotion, toggleReplyLength } = useRoom();
   const [text, setText] = useState('');
   const [caret, setCaret] = useState(0);
   const [selectedEmotion, setSelectedEmotion] = useState<EmotionId | undefined>(undefined);
@@ -95,7 +94,8 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
     const toolCredits = toolNames.reduce((sum, m) => sum + getToolAiCreditCost(m), 0);
 
     if (result.mode === 'all') return { main: t('responderPreviewAll'), tool: null as string | null };
-    if (result.mode === 'natural') return { main: t('responderPreviewNatural'), tool: null as string | null };
+    // 자연 대화(멘션 없음)는 기본 동작이라 안내 줄을 띄우지 않는다 (입력창 높이 절약)
+    if (result.mode === 'natural') return null;
     if (result.mode === 'none') return { main: t('responderPreviewNone'), tool: null as string | null };
     const main = names.length > 0 ? t('responderPreviewTargeted', { names: names.join(', ') }) : null;
     const tool =
@@ -338,23 +338,27 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
         </Text>
       ) : null}
 
-      {/* 입력칸 + 전송 */}
+      {/* 입력칸 + 전송 — 입력칸 래퍼에 flex:1 · minWidth:0을 줘 전송 버튼이 오른쪽으로 삐져나가지 않게 한다 */}
       <View style={styles.inputRow}>
-        <TextInput
-          ref={inputRef}
-          testID="composer_input"
-          value={text}
-          onChangeText={(v) => {
-            setText(v);
-            setCaret(v.length);
-          }}
-          onSelectionChange={onSelectionChange}
-          placeholder={t('composerPlaceholder')}
-          placeholderTextColor={colors.muted}
-          multiline
-          style={styles.input}
-          textAlignVertical="top"
-        />
+        <View style={styles.inputWrap}>
+          <TextInput
+            ref={inputRef}
+            testID="composer_input"
+            value={text}
+            onChangeText={(v) => {
+              setText(v);
+              setCaret(v.length);
+            }}
+            onSelectionChange={onSelectionChange}
+            onFocus={() => onFocusInput?.()}
+            placeholder={t('composerPlaceholder')}
+            placeholderTextColor={colors.muted}
+            multiline
+            numberOfLines={1}
+            style={styles.input}
+            textAlignVertical="center"
+          />
+        </View>
         <Pressable
           testID="composer_send"
           onPress={submit}
@@ -363,34 +367,32 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
           accessibilityLabel={t('send')}
           style={[styles.sendBtn, !canSend && { opacity: 0.4 }]}
         >
-          <Text style={styles.sendText}>{t('send')} ➤</Text>
+          <Text style={styles.sendText} numberOfLines={1}>
+            {t('send')} ➤
+          </Text>
         </Pressable>
       </View>
 
-      {/* 같은 글쓰기 박스 내부 하단 툴바: 네모 버튼들 */}
+      {/* 같은 글쓰기 박스 내부 하단 툴바: 절대 2줄로 줄바꿈되지 않는 슬림 네모 버튼 5개 */}
       <View style={styles.toolbar} testID="composer_toolbar">
-        <View style={styles.replyGroup} testID="composer_reply_length">
-          {REPLY_LENGTHS.map((length) => {
-            const active = room.replyLength === length;
-            return (
-              <Pressable
-                key={length}
-                testID={`composer_reply_${length}`}
-                onPress={() => setReplyLength(length)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                aria-checked={active}
-                accessibilityLabel={t(length === 'concise' ? 'replyLengthConcise' : 'replyLengthNormal')}
-                style={[styles.squareBtn, active && styles.squareBtnActive]}
-              >
-                <Text style={[styles.squareBtnText, active && styles.squareBtnTextActive]}>
-                  {length === 'concise' ? '⚡ ' : '💬 '}
-                  {t(length === 'concise' ? 'replyLengthConcise' : 'replyLengthNormal')}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Pressable
+          testID="composer_reply_toggle"
+          onPress={toggleReplyLength}
+          accessibilityRole="button"
+          accessibilityLabel={`${t('replyLengthLabel')}: ${
+            room.replyLength === 'concise' ? t('replyLengthConcise') : t('replyLengthNormal')
+          }`}
+          style={[styles.squareBtn, styles.replyToggle, room.replyLength === 'concise' && styles.squareBtnActive]}
+        >
+          <Text
+            style={[styles.squareBtnText, room.replyLength === 'concise' && styles.squareBtnTextActive]}
+            numberOfLines={1}
+          >
+            {room.replyLength === 'concise'
+              ? `⚡ ${t('replyLengthConciseShort')}`
+              : `💬 ${t('replyLengthNormalShort')}`}
+          </Text>
+        </Pressable>
 
         <Pressable
           testID="composer_emotion_button"
@@ -403,7 +405,10 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
             selectedEmotionInfo && { borderColor: selectedEmotionInfo.color, backgroundColor: `${selectedEmotionInfo.color}1F` },
           ]}
         >
-          <Text style={[styles.squareBtnText, selectedEmotionInfo && { color: selectedEmotionInfo.color }]}>
+          <Text
+            style={[styles.squareBtnText, selectedEmotionInfo && { color: selectedEmotionInfo.color }]}
+            numberOfLines={1}
+          >
             {selectedEmotionInfo
               ? `${selectedEmotionInfo.emoji} ${t(`emotion_${selectedEmotionInfo.id}` as 'emotion_happy')}`
               : `😄 ${t('composerEmotionButton')}`}
@@ -417,7 +422,9 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
           accessibilityLabel={t('composerMentionButton')}
           style={styles.squareBtn}
         >
-          <Text style={styles.squareBtnText}>@ {t('composerMentionButton')}</Text>
+          <Text style={styles.squareBtnText} numberOfLines={1}>
+            @ {t('composerMentionButton')}
+          </Text>
         </Pressable>
 
         <Pressable
@@ -427,7 +434,9 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
           accessibilityLabel={t('composerPhotoButton')}
           style={styles.squareBtn}
         >
-          <Text style={styles.squareBtnText}>📷 {t('composerPhotoButton')}</Text>
+          <Text style={styles.squareBtnText} numberOfLines={1}>
+            📷 {t('composerPhotoButton')}
+          </Text>
         </Pressable>
 
         <Pressable
@@ -437,7 +446,9 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
           accessibilityLabel={t('composerFileButton')}
           style={styles.squareBtn}
         >
-          <Text style={styles.squareBtnText}>📎 {t('composerFileButton')}</Text>
+          <Text style={styles.squareBtnText} numberOfLines={1}>
+            📎 {t('composerFileButton')}
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -446,14 +457,21 @@ export const Composer = forwardRef<ComposerHandle, { onViewPlans: () => void }>(
 
 const styles = StyleSheet.create({
   wrap: {
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
     backgroundColor: colors.card,
     borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: colors.borderStrong,
-    padding: 8,
-    gap: 6,
+    padding: 7,
+    gap: 5,
   },
   popover: {
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
     backgroundColor: colors.mintSoft,
     borderRadius: radii.md,
     borderWidth: 1,
@@ -483,6 +501,9 @@ const styles = StyleSheet.create({
     color: colors.teal,
   },
   mentionPanel: {
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
     backgroundColor: colors.mintSoft,
     borderRadius: radii.md,
     borderWidth: 1,
@@ -530,15 +551,18 @@ const styles = StyleSheet.create({
     color: colors.teal,
   },
   attachRow: {
+    maxWidth: '100%',
+    minWidth: 0,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 5,
   },
   attachChip: {
+    maxWidth: '100%',
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    maxWidth: '100%',
     backgroundColor: colors.cream,
     borderRadius: radii.sm,
     borderWidth: 1,
@@ -592,26 +616,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 6,
+    width: '100%',
+  },
+  inputWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   input: {
-    flex: 1,
-    minHeight: 40,
+    width: '100%',
+    minHeight: 36,
     maxHeight: 96,
     borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.cream,
     paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 14,
+    paddingVertical: 6,
+    // iOS Safari 자동 줌인 방지: 입력창 글자 16px 이상
+    fontSize: 16,
+    lineHeight: 22,
     color: colors.text,
     fontFamily: SYSTEM_FONT,
   },
   sendBtn: {
+    flexShrink: 0,
     backgroundColor: colors.teal,
     borderRadius: radii.md,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -623,21 +656,24 @@ const styles = StyleSheet.create({
   toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 5,
-  },
-  replyGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'nowrap',
     gap: 4,
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
+  },
+  replyToggle: {
+    minWidth: 58,
   },
   squareBtn: {
+    flexShrink: 1,
     minHeight: 28,
-    borderRadius: radii.sm,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: colors.borderStrong,
     backgroundColor: colors.mintSoft,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     paddingVertical: 4,
     alignItems: 'center',
     justifyContent: 'center',
@@ -647,7 +683,7 @@ const styles = StyleSheet.create({
     borderColor: colors.teal,
   },
   squareBtnText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
     color: colors.teal,
   },

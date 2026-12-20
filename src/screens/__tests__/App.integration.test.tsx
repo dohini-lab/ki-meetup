@@ -452,7 +452,7 @@ describe('DOM 통합 5 — 4개 언어 i18n 즉시 전환과 번역 토글', () 
       expect(bodyText(), locale).toContain(dict.settingsTitle);
       expect(bodyText(), locale).toContain(dict.replyLengthLabel);
       expect(bodyText(), locale).toContain(dict.replyLengthConcise);
-      expect(mustTid('composer_reply_concise').textContent, locale).toContain(dict.replyLengthConcise);
+      expect(mustTid('composer_reply_toggle').textContent, locale).toContain(dict.replyLengthNormalShort);
       expect(bodyText(), locale).toContain(LOCALE_NAMES[locale]);
       expect(mustTid('composer_input').getAttribute('placeholder'), locale).toBe(dict.composerPlaceholder);
       // 1번 홈 탭 문구도 함께 즉시 바뀐다
@@ -715,22 +715,20 @@ describe('DOM 통합 8 — 답변 길이 선택 (절약형 / 일반형)', () => 
     await settle();
     await openChatTab();
 
-    // 기본은 일반형 — 길이 토글은 글쓰기 박스 내부 하단 툴바에 있다
-    expect(tid('composer_reply_length')).not.toBeNull();
-    expect(tid('composer_reply_concise')).not.toBeNull();
-    expect(tid('composer_reply_normal')).not.toBeNull();
-    expect(mustTid('composer').contains(mustTid('composer_reply_length'))).toBe(true);
+    // 기본은 일반형 — 답변 길이는 글쓰기 박스 내부 하단 툴바의 토글 버튼 1개다
+    expect(tid('composer_reply_toggle')).not.toBeNull();
+    expect(tid('composer_reply_concise')).toBeNull();
+    expect(tid('composer_reply_normal')).toBeNull();
+    expect(mustTid('composer').contains(mustTid('composer_reply_toggle'))).toBe(true);
     expect(mustTid('composer').contains(mustTid('composer_toolbar'))).toBe(true);
-    expect(tid('composer_reply_length')!.textContent).toContain(DICTIONARIES.ko.replyLengthConcise);
-    expect(tid('composer_reply_length')!.textContent).toContain(DICTIONARIES.ko.replyLengthNormal);
-    expect(mustTid('composer_reply_normal').getAttribute('aria-checked')).toBe('true');
-    expect(mustTid('composer_reply_concise').getAttribute('aria-checked')).toBe('false');
+    expect(mustTid('composer_reply_toggle').textContent).toContain('💬');
+    expect(mustTid('composer_reply_toggle').textContent).toContain(DICTIONARIES.ko.replyLengthNormalShort);
 
-    // 글쓰기 박스 하단 툴바에서 절약형 선택
-    clickTid('composer_reply_concise');
+    // 글쓰기 박스 하단 툴바 토글을 누르면 절약형으로 즉시 전환
+    clickTid('composer_reply_toggle');
     await settle();
-    expect(mustTid('composer_reply_concise').getAttribute('aria-checked')).toBe('true');
-    expect(mustTid('composer_reply_normal').getAttribute('aria-checked')).toBe('false');
+    expect(mustTid('composer_reply_toggle').textContent).toContain('⚡');
+    expect(mustTid('composer_reply_toggle').textContent).toContain(DICTIONARIES.ko.replyLengthConciseShort);
 
     const concisePrompt = '@키래 한 줄로 알려줘';
     typeInto(mustTid<HTMLTextAreaElement>('composer_input'), concisePrompt);
@@ -753,8 +751,8 @@ describe('DOM 통합 8 — 답변 길이 선택 (절약형 / 일반형)', () => 
     await settle();
     await finishModalExit('settings_modal');
     expect(tid('settings_modal')).toBeNull();
-    expect(mustTid('composer_reply_normal').getAttribute('aria-checked')).toBe('true');
-    expect(mustTid('composer_reply_concise').getAttribute('aria-checked')).toBe('false');
+    expect(mustTid('composer_reply_toggle').textContent).toContain('💬');
+    expect(mustTid('composer_reply_toggle').textContent).toContain(DICTIONARIES.ko.replyLengthNormalShort);
 
     // 일반형 응답은 같은 발화에서 절약형보다 긴 보통 길이로 생성된다
     const normalPrompt = '@뮤즈 자세히 알려줘';
@@ -783,8 +781,7 @@ describe('DOM 통합 9 — 컴팩트 글쓰기 박스: 감정 팝오버·멘션 
       'composer_input',
       'composer_send',
       'composer_toolbar',
-      'composer_reply_concise',
-      'composer_reply_normal',
+      'composer_reply_toggle',
       'composer_emotion_button',
       'composer_mention_button',
       'composer_photo_button',
@@ -953,5 +950,85 @@ describe('DOM 통합 10 — 전송 직후 자판이 내려가고 최신 말풍�
 
     blurSpy.mockRestore();
     blurSpy2.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 시나리오 11 — 입력창 포커스 시 IT 결과물 창 자동 접기 · 자연 대화 안내 줄 제거 · 답변 길이 토글 1개
+// ---------------------------------------------------------------------------
+
+describe('DOM 통합 11 — 입력창 포커스 시 자동 접기와 슬림 입력창', () => {
+  it('입력창에 포커스하면 위쪽 artifact_window가 자동으로 접히고, 멘션 없는 입력에는 안내 줄이 뜨지 않는다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+
+    // 처음에는 결과물 창이 펼쳐져 있다 (파일 열기 버튼 보임)
+    expect(tid('artifact_window_open_file')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.artifactWindowCollapse);
+
+    const input = mustTid<HTMLTextAreaElement>('composer_input');
+    act(() => {
+      input.focus();
+    });
+    await settle();
+
+    // 자판이 열리는 포커스 순간 결과물 창이 자동으로 접힌다 → 채팅 말풍선 영역 확보
+    expect(document.activeElement).toBe(input);
+    expect(tid('artifact_window_open_file')).toBeNull();
+    expect(mustTid('artifact_window')).not.toBeNull();
+    expect(mustTid('artifact_window_title').textContent).toBe('20초 손세정 타이머');
+    expect(tid('artifact_window_run')).not.toBeNull();
+    expect(bodyText()).toContain(DICTIONARIES.ko.artifactWindowExpand);
+
+    // 멘션 없는 입력: '응답: 자연 대화 …' 안내 줄이 뜨지 않는다
+    typeInto(input, '그냥 메시지');
+    expect(tid('composer_responder_preview')).toBeNull();
+    expect(bodyText()).not.toContain(DICTIONARIES.ko.responderPreviewNatural);
+
+    // @전체처럼 지목이 있을 때만 미리보기 줄이 뜬다
+    typeInto(input, '@전체 모여라');
+    expect(tid('composer_responder_preview')).not.toBeNull();
+    expect(mustTid('composer_responder_preview').textContent).toContain(DICTIONARIES.ko.responderPreviewAll);
+
+    // 결과물 창을 다시 펼쳐도 입력창 포커스와 무관하게 유지되고, 다시 포커스하면 또 접힌다
+    clickTid('artifact_window_toggle');
+    await settle();
+    expect(tid('artifact_window_open_file')).not.toBeNull();
+    act(() => {
+      input.blur();
+      input.focus();
+    });
+    await settle();
+    expect(tid('artifact_window_open_file')).toBeNull();
+  });
+
+  it('답변 길이 토글 버튼 1개가 절약형 ↔ 일반형으로 즉시 전환되고 툴바는 5개 버튼뿐이다', async () => {
+    mount(freshState(), 'ko');
+    await settle();
+    await openChatTab();
+
+    const toolbar = mustTid('composer_toolbar');
+    // 하단 툴바 버튼은 정확히 5개: 답변 길이 토글 · 감정 · 멘션 · 사진 · 파일
+    for (const id of [
+      'composer_reply_toggle',
+      'composer_emotion_button',
+      'composer_mention_button',
+      'composer_photo_button',
+      'composer_file_button',
+    ]) {
+      expect(toolbar.contains(mustTid(id)), id).toBe(true);
+    }
+    const buttons = Array.from(toolbar.querySelectorAll('button, [role="button"]'));
+    expect(buttons).toHaveLength(5);
+
+    const toggle = mustTid('composer_reply_toggle');
+    expect(toggle.textContent).toBe(`💬 ${DICTIONARIES.ko.replyLengthNormalShort}`);
+    clickTid('composer_reply_toggle');
+    await settle();
+    expect(toggle.textContent).toBe(`⚡ ${DICTIONARIES.ko.replyLengthConciseShort}`);
+    clickTid('composer_reply_toggle');
+    await settle();
+    expect(toggle.textContent).toBe(`💬 ${DICTIONARIES.ko.replyLengthNormalShort}`);
   });
 });
