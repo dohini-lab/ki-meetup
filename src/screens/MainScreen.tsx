@@ -275,7 +275,7 @@ function LiveConnectingScreen() {
     <View style={styles.root} testID="live_connecting">
       <View style={styles.appBar}>
         <View style={[styles.appBarInner, compactHeader && styles.appBarInnerCompact]}>
-          <View style={styles.brandWrap}>
+          <View style={[styles.brandWrap, compactHeader && styles.brandWrapCompact]}>
             <Text style={styles.brand}>Ki-Meetup</Text>
             <View style={[styles.livePill, compactHeader && styles.livePillCompact]}>
               <View style={styles.liveDot} />
@@ -682,7 +682,7 @@ function MainScreenBody({ initialTab = 'home' }: { initialTab?: MainTab } = {}) 
     <View style={styles.root}>
       <View style={styles.appBar}>
         <View style={[styles.appBarInner, compactHeader && styles.appBarInnerCompact]}>
-          <View style={styles.brandWrap}>
+          <View style={[styles.brandWrap, compactHeader && styles.brandWrapCompact]}>
             <Text style={styles.brand}>Ki-Meetup</Text>
             <View
               testID="mode_badge"
@@ -1215,6 +1215,10 @@ const styles = StyleSheet.create({
     gap: 6,
     flexShrink: 1,
   },
+  /** 320px 폭에서도 32px ↻ 버튼과 오른쪽 액션 버튼이 겹치지 않도록 간격을 좁힌다 */
+  brandWrapCompact: {
+    gap: 4,
+  },
   brand: {
     fontSize: 17,
     fontWeight: '900',
@@ -1271,7 +1275,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   pillBtnCompact: {
-    paddingHorizontal: 6,
+    paddingHorizontal: 5,
   },
   pillBtnActive: {
     backgroundColor: colors.teal,
